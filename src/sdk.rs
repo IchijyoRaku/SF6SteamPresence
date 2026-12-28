@@ -231,17 +231,32 @@ impl Frame<'_> {
         (result == 0 && out[16] == 0).then_some(out[0] as Ptr)
     }
 
-    pub fn fighter(&self, desc: Object, index: u32) -> Option<Object> {
-        if index > 1 || !self.is(desc, c"app.battle.BattleDesc") {
+    pub fn list_item(&self, list: Object, index: usize) -> Option<Object> {
+        let size = usize::try_from(self.number(list, c"_size", c"System.Int32")?).ok()?;
+        if index >= size {
             return None;
         }
-        let ty = self.object_type(desc)?;
-        let method = NonNull::new(unsafe {
-            (self.api.types.method)(ty, c"getPlayerFighterDesc(System.Int32)".as_ptr())
-        })?;
-        let obj = self.checked(self.invoke_index(desc, method.as_ptr(), index)?)?;
-        self.is(obj, c"app.battle.FighterDesc").then_some(obj)
+        self.array(self.field(list, c"_items")?)?.get(index)
     }
+
+    // getPlayerFighterDesc takes a controller padId, not the left/right
+    // team index. It can return nil for a CPU or a remote player.
+    pub fn fighter(&self, desc: Object, team: usize) -> Option<Object> {
+        let team = self.list_item(self.field(desc, c"Teams")?, team)?;
+        let members = self.field(team, c"Fighters")?;
+        let index = match self.number(members, c"_size", c"System.Int32")? {
+            1 => 0,
+            2.. => {
+                let front = self.list_item(self.field(team, c"FrontMembers")?, 0)?;
+                usize::try_from(self.number(front, c"mValue", c"System.Int32")?).ok()?
+            }
+            _ => return None,
+        };
+        let fighter = self.list_item(members, index)?;
+        self.is(fighter, c"app.battle.FighterDesc")
+            .then_some(fighter)
+    }
+
     pub fn boolean(&self, obj: Object, name: &CStr) -> bool {
         self.number(obj, name, c"System.Boolean") == Some(1)
     }

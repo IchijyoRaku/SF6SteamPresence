@@ -1,5 +1,6 @@
 //! Read-only scene, queue, battle HUD, controller ownership and roster
 //! slots are read. No retained game object, game hook, input or gameplay writes.
+mod intro;
 mod labels;
 pub(crate) mod location;
 
@@ -91,15 +92,15 @@ struct Context {
 }
 
 impl Context {
-    fn read(f: &Frame<'_>) -> Self {
+    fn read(f: &Frame<'_>) -> (Self, Option<Object>) {
         let mut c = Self::default();
+        let mut map = None;
         if let Some(work) = f
             .singleton(c"app.bFlowManager")
             .and_then(|o| f.field(o, c"m_flow_work"))
         {
-            c.flow = f
-                .field(work, c"_FlowMap")
-                .and_then(|map| f.number(map, c"_ID", c"app.constant.FlowMap.eID"));
+            map = f.field(work, c"_FlowMap");
+            c.flow = map.and_then(|map| f.number(map, c"_ID", c"app.constant.FlowMap.eID"));
             c.scene = f.number(work, c"_SceneId", c"app.constant.scn.Index");
         }
         if let Some(m) = f.singleton(c"app.MatchingManager") {
@@ -133,7 +134,7 @@ impl Context {
             c.seated = f.boolean(h, c"<IsSit>k__BackingField")
                 || f.field(h, c"<CabinetMyTurnInfo>k__BackingField").is_some();
         }
-        c
+        (c, map)
     }
 
     fn queue(self) -> Option<Scene> {
@@ -282,13 +283,19 @@ fn own_slot(
     None
 }
 
-fn identify(f: &Frame<'_>, desc: Object, mode: i64, players: [i64; 2]) -> Option<usize> {
+fn identify(
+    f: &Frame<'_>,
+    desc: Object,
+    mode: i64,
+    players: [i64; 2],
+    fighters: [Option<Object>; 2],
+) -> Option<usize> {
     if matches!(mode, 13 | 23..=25) {
         return None;
     }
     let mut sides = [Side::default(); 2];
     for (index, side) in sides.iter_mut().enumerate() {
-        if let Some(fighter) = f.fighter(desc, index as u32) {
+        if let Some(fighter) = fighters[index] {
             side.control = f.number(fighter, c"CtrlType", c"app.battle.FighterDesc.eCtrlType");
             side.member = f.number(fighter, c"SessionMemberIndex", c"System.Int32");
         }
@@ -326,11 +333,18 @@ fn resolve(c: Context, f: &Frame<'_>, desc: Option<Object>) -> (Option<Match>, O
         .static_field(c"gBattle", c"Player")
         .and_then(|p| roster(f, p))
         .unwrap_or_default();
-    if matches!(mode, 2 | 3 | 4 | 24) && (a.is_none() || b.is_none()) {
+    let fighters = [f.fighter(desc, 0), f.fighter(desc, 1)];
+    let ids = intro::ids(f, fighters);
+    let mut players = [a.unwrap_or_default(), b.unwrap_or_default()];
+    for (i, player) in players.iter_mut().enumerate() {
+        if *player <= 0 {
+            *player = ids[i];
+        }
+    }
+    if matches!(mode, 2 | 3 | 4 | 24) && players.contains(&0) {
         return (c.fallback(f), None);
     }
-    let mut players = [a.unwrap_or_default(), b.unwrap_or_default()];
-    let side = identify(f, desc, mode, players);
+    let side = identify(f, desc, mode, players, fighters);
     if side == Some(1) {
         players.swap(0, 1);
     }
@@ -338,30 +352,40 @@ fn resolve(c: Context, f: &Frame<'_>, desc: Option<Object>) -> (Option<Match>, O
 }
 
 pub(super) fn sample(frame: &Frame<'_>) -> Option<Match> {
-    let mut c = Context::read(frame);
+    let (mut c, map) = Context::read(frame);
     let battle = battle(frame);
     c.hud = battle.map(|(_, m)| m);
-    let (result, side) = resolve(c, frame, battle.map(|(o, _)| o));
-    crate::overlay::detail(format!(
-        "Flow {} {}   Scene {} {}\nHUD {}   本人 {}   匹配 {}   类型 {}   阶段 {}   入座 {}\n请求 {}   排位 {}   休闲 {}",
+    let early = intro::sample(c, frame, map);
+    let (result, side) = match early {
+        Some((state, side)) => (Some(state), side),
+        None => resolve(c, frame, battle.map(|(o, _)| o)),
+    };
+    crate::overlay::detail(
+        format!(
+            "Flow {} {}   Scene {} {}\nHUD {}   本人 {}   匹配 {}   类型 {}   阶段 {}   入座 {}\n请求 {}   排位 {}   休闲 {}   战前 {}",
+            c.flow.unwrap_or(-1),
+            labels::name(labels::FLOW, c.flow),
+            c.scene.unwrap_or(-1),
+            labels::name(labels::SCENE, c.scene),
+            c.hud.unwrap_or(-1),
+            match side {
+                Some(1) => "2P",
+                Some(0) => "1P",
+                _ => "—",
+            },
+            c.matching as u8,
+            c.kind,
+            c.phase,
+            c.seated as u8,
+            c.request,
+            c.rank as u8,
+            c.casual as u8,
+            early.map_or(0, |(m, _)| m.ids().0)
+        ),
         c.flow.unwrap_or(-1),
-        labels::name(labels::FLOW, c.flow),
         c.scene.unwrap_or(-1),
-        labels::name(labels::SCENE, c.scene),
-        c.hud.unwrap_or(-1),
-        match side {
-            Some(1) => "2P",
-            Some(0) => "1P",
-            _ => "—",
-        },
-        c.matching as u8,
-        c.kind,
-        c.phase,
-        c.seated as u8,
-        c.request,
-        c.rank as u8,
-        c.casual as u8
-    ));
+        result.map(|m| m.ids().0),
+    );
     result
 }
 

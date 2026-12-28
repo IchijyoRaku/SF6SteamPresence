@@ -2,7 +2,7 @@
 
 在 Steam 好友列表的一行中显示《Street Fighter 6》的模式和角色，沿用原 AppID 1364780。可在游戏内修改显示名称和格式，也可直接编辑 JSON。
 
-> **兼容性提醒**　v1.3.0 适用于 Windows x64，依赖 Steam 内部接口。插件仅对指纹匹配的 `steamclient64.dll` 11.36.18.21 启用标题更新。Steam 更新后可能出现 `Unsupported Steam build`。
+> **兼容性提醒**　v1.4.0 适用于 Windows x64，依赖 Steam 内部接口。插件仅对指纹匹配的 `steamclient64.dll` 11.36.18.21 启用标题更新。Steam 更新后可能出现 `Unsupported Steam build`。
 
 | 情况 | 显示示例 |
 | --- | --- |
@@ -21,7 +21,7 @@
 ## 安装和升级
 
 1. 关闭游戏，确保已安装适用于《街霸 6》的 [REFramework](https://github.com/praydog/REFramework)。升级前建议备份原有的 DLL、Lua 和 JSON。
-2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.3.0.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
+2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.4.0.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
 3. 解压安装包，把其中的 `reframework` 文件夹合并到 `StreetFighter6.exe` 所在目录。升级时同时替换 DLL 和 Lua。
 4. 启动游戏，打开下方的设置面板。
 
@@ -43,6 +43,25 @@
 - **显示 2P** 控制是否显示对手。对战时按本人会话成员编号、控制类型、选用角色交叉判断。即使分到 2P，模板中的 `{p1}` 也优先显示本人，`{p2}` 显示对手。回放、观战及无法判断唯一操控者的情况保持游戏原顺序。
 - **模式名称和单独设置** 可以从 32 项中选择模式，修改名称、P2 规则和模板。将某个模式名称留空可单独停用。**角色别名** 可修改 32 名角色的显示名。
 - **全局显示模板** 支持游戏名 `{game}`、游戏名分隔符 `{sep}`、模式 `{mode}`、角色分隔符 `{player_sep}` 和角色 `{p1}`、`{p2}`。按单人、双方、仅模式选择模板。单行最多 63 个 UTF-8 字节，超过时按完整字符截短并加省略号。
+
+## 菜单角色与段位
+
+在 **菜单角色与段位** 里分别设置「主菜单段位」和「斗技战场段位」。两个开关默认都关闭。开启后，好友可看到对应菜单里显示的角色和段位。读取当前对战设置中的选角，按角色编号查询本地段位缓存，沿用自定义角色别名和分隔符。
+
+| 显示方式 | JSON 值 | 普通段位示例 | 大师段位示例 |
+| --- | --- | --- | --- |
+| 关闭 | `off` | 主菜单 | 主菜单 |
+| 详细 | `detailed` | 主菜单 \| 卢克 Gold3 | 主菜单 \| 维嘉 MR1600 |
+| 仅大段 | `tier` | 主菜单 \| 卢克 Gold | 主菜单 \| 维嘉 High Master |
+| 小段，隐藏 MR | `division` | 主菜单 \| 卢克 Gold3 | 主菜单 \| 维嘉 High Master |
+
+详细模式有有效大师分数时优先显示 `MR` 和数字，没有分数时使用段位名。大段模式显示 Master、High Master、Grand Master、Ultimate Master 或 Legend。优先采用游戏明确给出的等级。未定级角色显示「未定级」。找不到所选角色的记录时仅显示菜单名。排队或进入战斗后不再追加菜单段位。
+
+## 战前角色与对局模式
+
+在战斗 HUD 出现之前，插件尝试从当前流程的对局描述读取模式和双方队伍的角色。V 对手实测在 Scene 31 分步填充模式和角色，随后进入 13、14。初始模式为 0 或双方角色都无效时不猜测角色，也不沿用上一局。站位判断按双方队伍读取，支持本机位于 2P。
+
+排位和休闲共用联机对战流程。插件根据战斗模式 14、15 区分两者，无需预设与 V 对手相同的场景顺序。开启独立浮窗和「附加场景和匹配编号」后，「战前」显示本次从战前描述识别的模式编号，0 表示未使用战前数据。浮窗分别保留最近排位和休闲的最多六组 Flow/Scene，按采样顺序排列，短于采样间隔的场景可能跳过。记录只留在内存，禁用插件后清除。
 
 ## 场景、匹配和独立浮窗
 
@@ -80,7 +99,7 @@
 
 ## 手动编辑 JSON
 
-只保存与内置值不同的项目。可以在游戏运行时使用文本编辑器，DLL 每秒重新检查一次。下例单独让回放显示双方，并隐藏比赛间的公开设置。
+只保存与内置值不同的项目。可以在游戏运行时使用文本编辑器，DLL 每秒重新检查一次。下例让回放显示双方，隐藏比赛间的公开设置，在主菜单显示大段、斗技战场显示详细段位。
 
 ```json
 {
@@ -88,6 +107,8 @@
   "separator": " - ",
   "player_separator": " | ",
   "show_p2": false,
+  "menu_rank": "tier",
+  "ground_rank": "detailed",
   "show_privacy": false,
   "debug_overlay": true,
   "debug_details": false,

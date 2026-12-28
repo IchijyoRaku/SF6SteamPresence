@@ -26,11 +26,46 @@ struct Gui {
     end: End,
 }
 static GUI: OnceLock<Gui> = OnceLock::new();
+// The HUD can appear only after a short intro. Keep just the recent
+// Flow/Scene pairs for the local debug overlay, without character or rank data.
+#[derive(Default)]
+struct Trace {
+    recent: std::collections::VecDeque<(i64, i64)>,
+    active: Option<usize>,
+    last: [String; 2],
+}
+
+impl Trace {
+    fn observe(&mut self, flow: i64, scene: i64, mode: Option<usize>) {
+        let key = (flow, scene);
+        let changed = self.recent.back() != Some(&key);
+        if changed {
+            if self.recent.len() == 6 {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(key);
+        }
+        let online = mode.filter(|id| matches!(id, 14 | 15));
+        if let Some(id) = online
+            && (changed || self.active != online)
+        {
+            self.last[id - 14] = self
+                .recent
+                .iter()
+                .map(|(f, s)| format!("{f}/{s}"))
+                .collect::<Vec<_>>()
+                .join(" → ");
+        }
+        self.active = online;
+    }
+}
+
 #[derive(Default)]
 struct View {
     visible: bool,
     details: bool,
     debug: String,
+    trace: Trace,
     observed: Option<String>,
     text: String,
 }
@@ -45,8 +80,9 @@ pub fn options(visible: bool, details: bool) {
         v.details = details;
     }
 }
-pub fn detail(text: String) {
+pub fn detail(text: String, flow: i64, scene: i64, mode: Option<usize>) {
     if let Ok(mut v) = data().lock() {
+        v.trace.observe(flow, scene, mode);
         v.debug = text;
     }
 }
@@ -64,6 +100,9 @@ pub fn readback(value: Option<&str>) {
 
 pub fn update(wanted: Option<&str>, status: &str, enabled: bool) {
     let Ok(mut v) = data().lock() else { return };
+    if !enabled {
+        v.trace = Trace::default();
+    }
     if !v.visible {
         return;
     }
@@ -78,8 +117,27 @@ pub fn update(wanted: Option<&str>, status: &str, enabled: bool) {
     if v.details && enabled {
         text.push('\n');
         text.push_str(&v.debug);
+        for (label, route) in ["排位", "休闲"].iter().zip(&v.trace.last) {
+            if !route.is_empty() {
+                text.push_str(&format!("\n最近{label} Flow/Scene   {route}"));
+            }
+        }
     }
     v.text = text;
+}
+
+#[test]
+fn traces_remember_ranked_and_casual_separately() {
+    let mut trace = Trace::default();
+    trace.observe(0, 4, None);
+    trace.observe(6, 12, Some(14));
+    trace.observe(6, 13, Some(14));
+    trace.observe(6, 14, Some(14));
+    trace.observe(6, 14, Some(14));
+    trace.observe(0, 4, None);
+    trace.observe(6, 18, Some(15));
+    assert_eq!(trace.last[0], "0/4 → 6/12 → 6/13 → 6/14");
+    assert!(trace.last[1].ends_with("0/4 → 6/18"));
 }
 
 pub type Register = unsafe extern "C" fn(unsafe extern "C" fn(*mut c_void)) -> bool;

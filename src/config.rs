@@ -1,3 +1,5 @@
+mod rank;
+pub use rank::Rank;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 type Table = Map<String, Value>;
@@ -56,6 +58,7 @@ pub struct Match {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detail {
     None,
+    Rank(Rank),
     Room {
         players: Option<i64>,
         capacity: Option<i64>,
@@ -165,6 +168,8 @@ pub struct Settings {
     show_population: bool,
     show_privacy: bool,
     show_server: bool,
+    menu_rank: rank::Display,
+    ground_rank: rank::Display,
     game: String,
     separator: String,
     player_separator: String,
@@ -247,7 +252,7 @@ pub fn document(input: &str) -> Result<Value, String> {
             }
             "enabled" | "debug_overlay" | "debug_details" | "game_name" | "separator"
             | "player_separator" | "show_p2" | "show_population" | "show_privacy"
-            | "show_server" => base[key] = value.clone(),
+            | "show_server" | "menu_rank" | "ground_rank" => base[key] = value.clone(),
             _ => return Err(format!("Unknown setting {key}")),
         }
     }
@@ -415,6 +420,8 @@ impl Settings {
             show_privacy: table["show_privacy"]
                 .as_bool()
                 .ok_or("Check show_privacy")?,
+            menu_rank: rank::Display::parse(&table["menu_rank"]).ok_or("Check menu_rank")?,
+            ground_rank: rank::Display::parse(&table["ground_rank"]).ok_or("Check ground_rank")?,
             show_server: table["show_server"].as_bool().ok_or("Check show_server")?,
             debug_overlay: table["debug_overlay"]
                 .as_bool()
@@ -430,8 +437,21 @@ impl Settings {
         })
     }
 
-    fn details(&self, detail: Detail) -> String {
-        match detail {
+    fn details(&self, state: Match) -> String {
+        match state.detail {
+            Detail::Rank(rank) => {
+                let display = match state.scene {
+                    Some(Scene::Menu) => self.menu_rank,
+                    Some(Scene::Ground) => self.ground_rank,
+                    _ => return String::new(),
+                };
+                if let Some(name) = self.names.get(&rank.fighter).filter(|s| !s.is_empty())
+                    && let Some(label) = display.format(rank)
+                {
+                    return format!("{name} {label}");
+                }
+                String::new()
+            }
             Detail::Room {
                 players,
                 capacity,
@@ -494,7 +514,7 @@ impl Settings {
             &style.single
         };
         let mut label = mode.label.clone();
-        let details = self.details(state.detail);
+        let details = self.details(state);
         if !details.is_empty() {
             label.push_str(&self.player_separator);
             label.push_str(&details);

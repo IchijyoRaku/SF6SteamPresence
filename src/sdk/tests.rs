@@ -30,6 +30,26 @@ const TYPES: &[&str] = &[
     "PlayerList",
     "app.BattleHubManager",
     "app.constant.scn.Index",
+    "app.battle.BattleFlowMap", // 27
+    "Teams",
+    "Teams[]",
+    "TeamA",
+    "TeamB",
+    "MembersA",
+    "MembersB",
+    "MembersA[]",
+    "MembersB[]",
+    "app.battle.FighterDesc", // 36
+    "app.battle.FighterDesc.eCtrlType",
+    "app.TemporarilyDataManager",
+    "TempData",
+    "app.network.NetworkManager",
+    "WebApi",
+    "Hato",
+    "Leagues",
+    "Leagues[]",
+    "RankA",
+    "RankB",
 ];
 
 // Declaring type, name, field type, little-endian value or object handle.
@@ -56,6 +76,30 @@ static FIELDS: &[Field] = &[
     (24, "_size", 21, 3),
     (25, "<RegionId>k__BackingField", 16, 1),
     (25, "<ServerNo>k__BackingField", 16, 13),
+    (10, "m_desc", 5, 5),
+    (5, "Teams", 28, 28),
+    (28, "_size", 21, 2),
+    (28, "_items", 29, 29),
+    (30, "Fighters", 32, 32),
+    (31, "Fighters", 33, 33),
+    (32, "_size", 21, 1),
+    (33, "_size", 21, 1),
+    (32, "_items", 34, 34),
+    (33, "_items", 35, 35),
+    (36, "FighterId", 21, 21),
+    (36, "CtrlType", 37, 0),
+    (38, "Data", 39, 39),
+    (39, "_MatchingFighterId", 16, 2),
+    (40, "<WebApi>k__BackingField", 41, 41),
+    (41, "<Hato>k__BackingField", 42, 42),
+    (42, "LeagueParamList", 43, 43),
+    (43, "_items", 44, 44),
+    (43, "_size", 21, 2),
+    (45, "character_id", 16, 26),
+    (45, "league_rank", 16, 36),
+    (45, "master_rating", 21, 1600),
+    (46, "character_id", 16, 2),
+    (46, "league_rank", 16, 23),
 ];
 
 fn field(id: Ptr) -> Option<&'static Field> {
@@ -76,7 +120,7 @@ unsafe extern "C" fn lookup(db: Ptr, name: *const c_char) -> Ptr {
 }
 unsafe extern "C" fn singleton(name: *const c_char) -> Ptr {
     match unsafe { lookup(database(), name) } as usize {
-        id @ (1 | 8 | 22 | 25) => id as Ptr,
+        id @ (1 | 8 | 22 | 25 | 38 | 40) => id as Ptr,
         _ => ptr::null_mut(),
     }
 }
@@ -98,6 +142,7 @@ unsafe extern "C" fn object_type(obj: Ptr) -> Ptr {
     match obj as usize {
         20 => ptr::without_provenance_mut(16),
         21 => ptr::without_provenance_mut(17),
+        47 => ptr::without_provenance_mut(36),
         _ => obj,
     }
 }
@@ -114,17 +159,25 @@ unsafe extern "C" fn storage(id: Ptr, obj: Ptr, unboxed: bool) -> Ptr {
         return ptr::null_mut();
     }
     static SECOND: usize = 2;
-    let word = if obj as usize == 20 { &SECOND } else { &f.3 };
+    static CPU: usize = 22;
+    let word = match (obj as usize, f.1) {
+        (20, _) | (47, "CtrlType") => &SECOND,
+        (47, "FighterId") => &CPU,
+        _ => &f.3,
+    };
     ptr::from_ref(word).cast_mut().cast()
 }
 unsafe extern "C" fn valid(obj: Ptr) -> bool {
-    matches!(obj as usize, 1..=25)
+    matches!(obj as usize, 1..=47)
 }
 unsafe extern "C" fn value_type(ty: Ptr) -> bool {
-    matches!(ty as usize, 7 | 11 | 16 | 20 | 21 | 26)
+    matches!(ty as usize, 7 | 11 | 16 | 20 | 21 | 26 | 37)
 }
 unsafe extern "C" fn derived(ty: Ptr, base: Ptr) -> bool {
-    base as usize == 18 && matches!(ty as usize, 3 | 14 | 15)
+    matches!(
+        (base as usize, ty as usize),
+        (18, 3 | 14 | 15 | 29 | 34 | 35 | 44) | (27, 10)
+    )
 }
 unsafe extern "C" fn method(ty: Ptr, name: *const c_char) -> Ptr {
     match (ty as usize, unsafe { CStr::from_ptr(name) }.to_bytes()) {
@@ -148,6 +201,10 @@ unsafe extern "C" fn invoke(
         3 => [19, 4], // Non-battle HUD first.
         14 => [17, 21],
         15 => [16, 20],
+        29 => [30, 31],
+        34 => [36, 0],
+        35 => [47, 0],
+        44 => [45, 46],
         _ => return -1,
     };
     let result = match (m as usize, unsafe { args.read() } as usize) {
@@ -209,6 +266,59 @@ fn sample_training_from_native_tables() {
         crate::game::sample(&frame),
         crate::config::Match::new(2, 26, 2)
     );
+}
+
+#[test]
+fn menu_looks_up_the_selected_fighter_not_the_first_rank() {
+    let api = mock_api();
+    let frame = Frame {
+        api: &api,
+        db: NonNull::new(unsafe { database() }).unwrap(),
+    };
+    let state = crate::game::location::scene(&frame, crate::config::Scene::Ground, false, false);
+    let settings = crate::config::Settings::parse(r#"{"ground_rank":"detailed"}"#).unwrap();
+    assert_eq!(
+        settings.render(state).unwrap(),
+        "街霸6 - 斗技战场 | 卢克 Gold3"
+    );
+}
+
+#[test]
+fn intro_uses_map_teams_before_hud_and_reorders_online_sides() {
+    // The post-update SDK reads these mock numbers on the calling thread.
+    thread_local! {
+        static SNAPSHOT: std::cell::Cell<[usize; 5]> = const { std::cell::Cell::new([0; 5]) };
+    }
+    unsafe extern "C" fn intro_data(id: Ptr, obj: Ptr, unboxed: bool) -> Ptr {
+        let index = match (field(id).map(|f| f.1), obj as usize) {
+            (Some("_ID"), _) => 0,
+            (Some("_SceneId"), _) => 1,
+            (Some("GameMode"), _) => 2,
+            (Some("CtrlType"), 36) => 3,
+            (Some("CtrlType"), 47) => 4,
+            (Some("<Hud>k__BackingField"), _) => return ptr::null_mut(),
+            _ => return unsafe { storage(id, obj, unboxed) },
+        };
+        SNAPSHOT.with(|s| s.as_ptr().cast::<usize>().wrapping_add(index).cast())
+    }
+    let mut api = mock_api();
+    api.fields.data = intro_data;
+    let frame = Frame {
+        api: &api,
+        db: NonNull::new(unsafe { database() }).unwrap(),
+    };
+    for (snapshot, expected) in [
+        ([19, 31, 22, 0, 2], (22, 21, 22)),
+        ([19, 13, 22, 0, 2], (22, 21, 22)),
+        ([19, 14, 22, 0, 2], (22, 21, 22)),
+        ([6, 12, 14, 1, 0], (14, 22, 21)),
+        ([6, 13, 15, 0, 1], (15, 21, 22)),
+    ] {
+        SNAPSHOT.set(snapshot);
+        assert_eq!(crate::game::sample(&frame).unwrap().ids(), expected);
+    }
+    SNAPSHOT.set([19, 31, 0, 0, 2]);
+    assert!(crate::game::sample(&frame).is_none());
 }
 
 #[test]

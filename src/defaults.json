@@ -5,6 +5,8 @@
   "show_population": true,
   "show_privacy": true,
   "show_server": true,
+  "menu_rank": "off",
+  "ground_rank": "off",
   "scenes": {
     "MAIN_MENU": "主菜单",
     "FIGHTING_GROUND": "斗技战场",

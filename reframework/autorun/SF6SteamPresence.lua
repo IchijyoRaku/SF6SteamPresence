@@ -1,4 +1,4 @@
--- SF6 Steam Presence · 1.3
+-- SF6 Steam Presence · 1.4
 -- Lua 只编辑配置。DLL 提供当前设置和预览，校验后原子写入 JSON。
 local cfg, defaults, revision, pending, error_text, confirming
 local mode_keys, modes, ids, fighters
@@ -103,13 +103,28 @@ local function mode_editor()
     cfg.override = next(options) and options or nil
 end
 
+local function rank_option(key, label)
+    local values = {"off", "detailed", "tier", "division"}
+    local index = 1
+    for i, value in ipairs(values) do
+        if cfg[key] == value then index = i end
+    end
+    local modified, choice = imgui.combo(label, index, {
+        "关闭", "详细（Gold3 / MR1600）", "仅大段（Gold / High Master）", "小段，隐藏 MR（Gold3 / High Master）"
+    })
+    if modified and values[choice] then
+        cfg[key] = values[choice]
+        changed(true)
+    end
+end
+
 local function draw()
     if type(sf6_presence_settings) ~= "function" then
         imgui.text("未加载配套 DLL，请检查 SF6SteamPresence.dll 并重启游戏。")
         return
     end
     defaults = defaults or json.load_string(sf6_presence_defaults())
-    if defaults and (not defaults.scenes or not defaults.scenes.CUSTOM_ROOM) then
+    if defaults and (not defaults.scenes or not defaults.menu_rank) then
         imgui.text("当前进程仍在运行旧版 DLL，重启游戏后启用新版。")
         return
     end
@@ -135,6 +150,13 @@ local function draw()
     edit(cfg, "player_separator", "角色分隔符")
 
     imgui.text("对战时优先显示本人。回放和观战保持原顺序。")
+    if imgui.tree_node("菜单角色与段位") then
+        rank_option("menu_rank", "主菜单段位")
+        rank_option("ground_rank", "斗技战场段位")
+        imgui.text("仅在对应菜单展示当前选角。开启详细显示会向 Steam 好友展示 MR。")
+        imgui.text("未定级时显示“未定级”。没有对应数据时只显示菜单名称。")
+        imgui.tree_pop()
+    end
     if imgui.tree_node("Debug / 调试") then
         edit(cfg, "debug_overlay", "独立显示 Steam 状态")
         edit(cfg, "debug_details", "附加场景和匹配编号")

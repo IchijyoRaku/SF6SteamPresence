@@ -1,9 +1,38 @@
 //! Read room metadata only while inside the room. No user identifiers,
 //! room IDs, chat, passwords or individual member records are requested.
 use crate::{
-    config::{Detail, Match, Scene},
+    config::{Detail, Match, Rank, Scene},
     sdk::Frame,
 };
+
+// The matching manager can still hold its default fighter until the next
+// search. Resolve the current selection against the local league cache by
+// character_id. Never use the first record or another character's rating.
+fn selected_rank(f: &Frame<'_>) -> Option<Detail> {
+    let temp = f.singleton(c"app.TemporarilyDataManager")?;
+    let data = f.field(temp, c"Data")?;
+    let id = f.number(data, c"_MatchingFighterId", c"System.UInt32")?;
+    let fighter = u8::try_from(id).ok().filter(|v| *v != 0)?;
+    let network = f.singleton(c"app.network.NetworkManager")?;
+    let api = f.field(network, c"<WebApi>k__BackingField")?;
+    let hato = f.field(api, c"<Hato>k__BackingField")?;
+    let list = f.field(hato, c"LeagueParamList")?;
+    let size = usize::try_from(f.number(list, c"_size", c"System.Int32")?).ok()?;
+    let entries = f.array(f.field(list, c"_items")?)?;
+    let entry = (0..size.min(entries.len).min(128))
+        .filter_map(|i| entries.get(i))
+        .find(|&o| f.number(o, c"character_id", c"System.UInt32") == Some(id))?;
+    Some(Detail::Rank(Rank {
+        fighter,
+        league: f.number(entry, c"league_rank", c"System.UInt32")?,
+        master: f
+            .number(entry, c"master_league", c"System.UInt32")
+            .unwrap_or(0),
+        rating: f
+            .number(entry, c"master_rating", c"System.Int32")
+            .unwrap_or(0),
+    }))
+}
 
 fn room(f: &Frame<'_>) -> Option<Detail> {
     let manager = f.singleton(c"app.CustomRoomManager")?;
@@ -30,6 +59,7 @@ fn hub(f: &Frame<'_>) -> Option<Detail> {
 pub(crate) fn scene(f: &Frame<'_>, scene: Scene, in_room: bool, in_hub: bool) -> Match {
     let mut state = Match::scene(scene);
     state.detail = match scene {
+        Scene::Menu | Scene::Ground => selected_rank(f),
         Scene::Room if in_room => room(f),
         Scene::Hub | Scene::Cabinet if in_hub => hub(f),
         _ => None,

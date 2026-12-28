@@ -51,6 +51,103 @@ fn location_details_are_optional_and_use_the_custom_separator() {
     assert_eq!(profile.render(room).unwrap(), "街霸6 - 比赛间");
 }
 
+#[test]
+fn selected_character_rank_is_private_until_enabled_and_scoped_to_menus() {
+    let mut state = Match::scene(Scene::Menu);
+    let rank = Rank {
+        fighter: 26,
+        league: 36,
+        master: 40,
+        rating: 1600,
+    };
+    state.detail = Detail::Rank(rank);
+    assert_eq!(
+        Settings::parse("{}").unwrap().render(state).unwrap(),
+        "街霸6 - 主菜单"
+    );
+    let profile = Settings::parse(r#"{"menu_rank":"detailed","ground_rank":"tier"}"#).unwrap();
+    assert_eq!(
+        profile.render(state).unwrap(),
+        "街霸6 - 主菜单 | 维嘉 MR1600"
+    );
+    state = Match::scene(Scene::Ground);
+    state.detail = Detail::Rank(rank);
+    assert_eq!(
+        profile.render(state).unwrap(),
+        "街霸6 - 斗技战场 | 维嘉 High Master"
+    );
+    state.detail = Detail::Rank(Rank {
+        fighter: 2,
+        league: 23,
+        master: 0,
+        rating: 0,
+    });
+    assert_eq!(
+        profile.render(state).unwrap(),
+        "街霸6 - 斗技战场 | 卢克 Gold"
+    );
+    let profile = Settings::parse(
+        r#"{"ground_rank":"division","characters":{"2":"Luke"},"player_separator":" / "}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        profile.render(state).unwrap(),
+        "街霸6 - 斗技战场 / Luke Gold3"
+    );
+    state.scene = Some(Scene::Ranked);
+    assert_eq!(profile.render(state).unwrap(), "街霸6 - 排位赛匹配中");
+    assert!(Settings::parse(r#"{"menu_rank":"unknown"}"#).is_err());
+    assert!(Settings::parse(r#"{"ground_rank":true}"#).is_err());
+}
+
+#[test]
+fn rank_boundaries_and_master_names() {
+    use rank::Display::{Detailed, Division, Tier};
+    let mut rank = Rank {
+        fighter: 2,
+        league: 0,
+        master: 0,
+        rating: 0,
+    };
+    for (id, expected) in [
+        (1, "Rookie1"),
+        (6, "Iron1"),
+        (15, "Bronze5"),
+        (17, "Silver2"),
+        (23, "Gold3"),
+        (29, "Platinum4"),
+        (35, "Diamond5"),
+        (36, "Master"),
+        (37, "Legend"),
+        (39, "未定级"),
+        (40, "High Master"),
+        (41, "Grand Master"),
+        (42, "Ultimate Master"),
+    ] {
+        rank.league = id;
+        assert_eq!(Detailed.format(rank).as_deref(), Some(expected));
+    }
+    for id in [0, 38, 255] {
+        rank.league = id;
+        assert_eq!(Detailed.format(rank), None);
+    }
+    rank.league = 36;
+    for (mr, expected) in [
+        (1500, "Master"),
+        (1600, "High Master"),
+        (1700, "Grand Master"),
+        (1800, "Ultimate Master"),
+    ] {
+        rank.rating = mr;
+        assert_eq!(Tier.format(rank).as_deref(), Some(expected));
+        assert_eq!(Division.format(rank), Tier.format(rank));
+        assert_eq!(Detailed.format(rank).unwrap(), format!("MR{mr}"));
+    }
+    rank.master = 37;
+    assert_eq!(Tier.format(rank).as_deref(), Some("Legend"));
+    assert_eq!(Detailed.format(rank).as_deref(), Some("MR1800"));
+}
+
 fn render(config: &str, mode: i64, p1: i64, p2: i64) -> Option<String> {
     Settings::parse(config)
         .unwrap()
