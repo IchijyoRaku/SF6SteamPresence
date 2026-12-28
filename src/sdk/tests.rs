@@ -23,6 +23,13 @@ const TYPES: &[&str] = &[
     "nBattle.cPlayer",
     "System.Array",
     "app.HudManagerBase",
+    "System.UInt16",
+    "System.Int32",
+    "app.CustomRoomManager",
+    "app.network.rpc.CustomRoomSessionRpc.RoomInfo",
+    "PlayerList",
+    "app.BattleHubManager",
+    "app.constant.scn.Index",
 ];
 
 // Declaring type, name, field type, little-endian value or object handle.
@@ -40,6 +47,15 @@ static FIELDS: &[Field] = &[
     (13, "mcPlayer", 14, 14),
     (13, "mPlayerType", 15, 15),
     (16, "mValue", 16, 26),
+    (9, "_SceneId", 26, 14),
+    (22, "<RoomInfo>k__BackingField", 23, 23),
+    (23, "PublicSlotCount", 20, 0xffff000c),
+    (23, "PrivateSlotCount", 20, 4),
+    (23, "PublishingSettings", 20, 0xffff0002),
+    (23, "PlayerList", 24, 24),
+    (24, "_size", 21, 3),
+    (25, "<RegionId>k__BackingField", 16, 1),
+    (25, "<ServerNo>k__BackingField", 16, 13),
 ];
 
 fn field(id: Ptr) -> Option<&'static Field> {
@@ -60,7 +76,7 @@ unsafe extern "C" fn lookup(db: Ptr, name: *const c_char) -> Ptr {
 }
 unsafe extern "C" fn singleton(name: *const c_char) -> Ptr {
     match unsafe { lookup(database(), name) } as usize {
-        id @ (1 | 8) => id as Ptr,
+        id @ (1 | 8 | 22 | 25) => id as Ptr,
         _ => ptr::null_mut(),
     }
 }
@@ -102,10 +118,10 @@ unsafe extern "C" fn storage(id: Ptr, obj: Ptr, unboxed: bool) -> Ptr {
     ptr::from_ref(word).cast_mut().cast()
 }
 unsafe extern "C" fn valid(obj: Ptr) -> bool {
-    matches!(obj as usize, 1..=21)
+    matches!(obj as usize, 1..=25)
 }
 unsafe extern "C" fn value_type(ty: Ptr) -> bool {
-    matches!(ty as usize, 7 | 11 | 16)
+    matches!(ty as usize, 7 | 11 | 16 | 20 | 21 | 26)
 }
 unsafe extern "C" fn derived(ty: Ptr, base: Ptr) -> bool {
     base as usize == 18 && matches!(ty as usize, 3 | 14 | 15)
@@ -143,9 +159,8 @@ unsafe extern "C" fn invoke(
     0
 }
 
-#[test]
-fn sample_training_from_native_tables() {
-    let api = Api {
+fn mock_api() -> Api {
+    Api {
         functions: Functions {
             tdb: database,
             resources: 0,
@@ -180,7 +195,12 @@ fn sample_training_from_native_tables() {
             ty: object_type,
             valid,
         },
-    };
+    }
+}
+
+#[test]
+fn sample_training_from_native_tables() {
+    let api = mock_api();
     let frame = Frame {
         api: &api,
         db: NonNull::new(unsafe { database() }).unwrap(),
@@ -189,4 +209,25 @@ fn sample_training_from_native_tables() {
         crate::game::sample(&frame),
         crate::config::Match::new(2, 26, 2)
     );
+}
+
+#[test]
+fn room_slots_and_hub_server_from_native_tables() {
+    use crate::{config::Scene, game::location::scene};
+    let api = mock_api();
+    let frame = Frame {
+        api: &api,
+        db: NonNull::new(unsafe { database() }).unwrap(),
+    };
+    let profile = crate::config::Settings::parse("{}").unwrap();
+    for (place, room, hub, title) in [
+        (Scene::Room, true, false, "比赛间 | 私人 3/16"),
+        (Scene::Room, false, false, "比赛间"),
+        (Scene::Hub, false, true, "格斗中心 | 亚洲0013"),
+        (Scene::Cabinet, false, true, "机台待战 | 亚洲0013"),
+        (Scene::Hub, false, false, "格斗中心"),
+    ] {
+        let result = profile.render(scene(&frame, place, room, hub)).unwrap();
+        assert_eq!(result, format!("街霸6 - {title}"));
+    }
 }

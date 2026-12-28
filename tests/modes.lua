@@ -9,7 +9,10 @@ local function copy(x)
 end
 local defaults = {
     scenes={MAIN_MENU="主菜单",FIGHTING_GROUND="斗技战场",BATTLE_HUB="格斗中心",CABINET_WAIT="机台待战",
-        RANKED_SEARCH="排位赛匹配中",CASUAL_SEARCH="休闲赛匹配中",BOTH_SEARCH="排位和休闲",ONLINE_SEARCH="匹配中"},
+        RANKED_SEARCH="排位赛匹配中",CASUAL_SEARCH="休闲赛匹配中",BOTH_SEARCH="排位和休闲",ONLINE_SEARCH="匹配中",
+        CUSTOM_ROOM="比赛间",ROOM_VIEW="比赛间观战",GALLERY="画廊",CLASSIC_GAME="经典游戏",AVATAR_ROOM="虚拟形象比赛间",
+        FIGHTER_SELECT="选择角色",STAGE_SELECT="选择场地",SIDE_SELECT="选择站位",TITLE="标题画面"},
+    show_population=true,show_privacy=true,show_server=true,
     debug_overlay=false,debug_details=false,
     enabled = true, show_p2 = false, game_name = "街霸6",
     separator = " - ", player_separator = " | ",
@@ -109,5 +112,7 @@ handlers.on_script_reset()
 assert(saved.game_name == "立即保存")
 draw({["独立显示 Steam 状态"]=true,["附加场景和匹配编号"]=true,["主菜单##MAIN_MENU"]="菜单"})
 assert(saved.debug_overlay and saved.debug_details and saved.scenes.MAIN_MENU=="菜单")
+draw({["显示比赛间人数"]=false,["显示比赛间公开设置"]=false,["显示格斗中心服务器"]=false,["比赛间##CUSTOM_ROOM"]="房间"})
+assert(not saved.show_population and not saved.show_privacy and not saved.show_server and saved.scenes.CUSTOM_ROOM=="房间")
 env.sf6_presence_settings = false
 assert(draw():find("未加载配套 DLL",1,true))

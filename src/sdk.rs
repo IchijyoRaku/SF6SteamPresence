@@ -202,6 +202,8 @@ impl Frame<'_> {
             .contains(&kind)
             {
                 Some(i64::from(data.cast::<i32>().as_ptr().read_unaligned()))
+            } else if kind == c"System.UInt16" {
+                Some(i64::from(data.cast::<u16>().as_ptr().read_unaligned()))
             } else if kind == c"System.UInt32" {
                 Some(i64::from(data.cast::<u32>().as_ptr().read_unaligned()))
             } else {

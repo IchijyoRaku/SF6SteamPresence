@@ -19,6 +19,38 @@ fn non_battle_titles_use_no_stale_fighters() {
     }
 }
 
+#[test]
+fn location_details_are_optional_and_use_the_custom_separator() {
+    let mut room = Match::scene(Scene::Room);
+    room.detail = Detail::Room {
+        players: Some(1),
+        capacity: Some(16),
+        access: Some(1),
+    };
+    let mut hub = Match::scene(Scene::Hub);
+    hub.detail = Detail::Hub {
+        region: Some(1),
+        server: 13,
+    };
+    let profile = Settings::parse("{}").unwrap();
+    assert_eq!(profile.render(room).unwrap(), "街霸6 - 比赛间 | 公开 1/16");
+    assert_eq!(profile.render(hub).unwrap(), "街霸6 - 格斗中心 | 亚洲0013");
+    let profile = Settings::parse(
+        r#"{"player_separator":" / ","show_privacy":false,"show_server":false,"scenes":{"CUSTOM_ROOM":"房间"}}"#,
+    )
+    .unwrap();
+    assert_eq!(profile.render(room).unwrap(), "街霸6 - 房间 / 1/16");
+    assert_eq!(profile.render(hub).unwrap(), "街霸6 - 格斗中心");
+    let profile = Settings::parse(r#"{"show_population":false}"#).unwrap();
+    assert_eq!(profile.render(room).unwrap(), "街霸6 - 比赛间 | 公开");
+    room.detail = Detail::Room {
+        players: None,
+        capacity: None,
+        access: Some(99),
+    };
+    assert_eq!(profile.render(room).unwrap(), "街霸6 - 比赛间");
+}
+
 fn render(config: &str, mode: i64, p1: i64, p2: i64) -> Option<String> {
     Settings::parse(config)
         .unwrap()

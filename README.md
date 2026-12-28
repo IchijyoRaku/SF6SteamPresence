@@ -2,7 +2,7 @@
 
 在 Steam 好友列表的一行中显示《Street Fighter 6》的模式和角色，沿用原 AppID 1364780。可在游戏内修改显示名称和格式，也可直接编辑 JSON。
 
-> **兼容性提醒**　v1.2.0 适用于 Windows x64，依赖 Steam 内部接口。插件仅对指纹匹配的 `steamclient64.dll` 11.36.18.21 启用标题更新。Steam 更新后可能出现 `Unsupported Steam build`。
+> **兼容性提醒**　v1.3.0 适用于 Windows x64，依赖 Steam 内部接口。插件仅对指纹匹配的 `steamclient64.dll` 11.36.18.21 启用标题更新。Steam 更新后可能出现 `Unsupported Steam build`。
 
 | 情况 | 显示示例 |
 | --- | --- |
@@ -10,14 +10,18 @@
 | 开启显示 2P | 街霸6 - 训练 \| 维嘉 vs 卢克 |
 | 游戏名留空并改名为训练场 | Street Fighter 6 - 训练场 \| 维嘉 vs 卢克 |
 | 没有可识别的 1P | 街霸6 - 环球游历 |
-| 机台待战 | 街霸6 - 机台待战 |
+| 公开比赛间 | 街霸6 - 比赛间 \| 公开 1/16 |
+| 私人比赛间 | 街霸6 - 比赛间 \| 私人 3/8 |
+| 格斗中心 | 街霸6 - 格斗中心 \| 亚洲0013 |
+| 机台待战 | 街霸6 - 机台待战 \| 亚洲0013 |
+| 仅开启休闲赛 | 街霸6 - 休闲赛匹配中 |
 | 在训练场匹配排位 | 街霸6 - 排位赛匹配中 |
 | 关闭插件、采样超时或无有效场景 | Street Fighter 6 |
 
 ## 安装和升级
 
 1. 关闭游戏，确保已安装适用于《街霸 6》的 [REFramework](https://github.com/praydog/REFramework)。升级前建议备份原有的 DLL、Lua 和 JSON。
-2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.2.0.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
+2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.3.0.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
 3. 解压安装包，把其中的 `reframework` 文件夹合并到 `StreetFighter6.exe` 所在目录。升级时同时替换 DLL 和 Lua。
 4. 启动游戏，打开下方的设置面板。
 
@@ -42,20 +46,41 @@
 
 ## 场景、匹配和独立浮窗
 
-打开「场景和待战名称」可自定义主菜单、斗技战场、格斗中心、机台待战、排位、休闲、双模式匹配及未知类型匹配。某项名称留空即可在该状态恢复原游戏名。
+打开「场景和待战名称」可以编辑 17 个场景名称，包括比赛间、观战、格斗中心、机台待战、选人、选场地、画廊和经典游戏。某项名称留空即可在该状态恢复原游戏名。如下三项默认开启，可以单独关闭。详情沿用角色分隔符，作为模板中 `{mode}` 的一部分。
 
-已开始的联机对战显示对局本身。机台待战或匹配中途进入训练场，优先显示待战或搜索状态，不带训练对手。取消匹配后重新显示当前场景。匹配偏好和最近一次搜索类型可能保留，单凭这些值不会进入待战。
+| 面板选项 | JSON 键 | 显示规则 |
+| --- | --- | --- |
+| 显示比赛间人数 | `show_population` | 比赛间主界面的人数取自当前成员列表，容量为公开和私人名额之和 |
+| 显示比赛间公开设置 | `show_privacy` | 读取公开范围，区分公开、私人、仅好友、俱乐部及好友。不会读取房号、成员名或密码 |
+| 显示格斗中心服务器 | `show_server` | 进入在线大厅后显示地区及四位服务器编号，机台待战时保留。没有有效编号时只显示场景名 |
+
+比赛间设置、登录和过渡界面仅显示场景名。进入对战后按对局显示角色。公开设置与私人名额是两个独立字段，公开设置不代表是否有密码。
+
+已开始的联机对战显示对局本身。机台待战或匹配中途进入训练场，优先显示待战或搜索状态，不带训练对手。取消匹配后重新显示当前场景。打开匹配设置时游戏也可能报告正在匹配。插件只在在线搜索和连接阶段（8–19）判断排位与休闲，优先使用生效的两个开关。仅在没有可用开关时参考匹配类型。
 
 在 **Debug / 调试** 中勾选 **独立显示 Steam 状态**。关掉 REFramework 菜单，左上角的只读浮窗仍然显示。取消勾选即可关闭。也可在 JSON 中设置 `"debug_overlay": true`。
 
 - **Steam 回读** 显示本机客户端最近一次返回的标题。尚未读取成功时标为「暂未回读」。
 - **当前目标** 只在与回读不一致时出现，便于区别识别失败和同步延迟。
-- **附加场景和匹配编号** 会显示 Flow、Scene、HUD、本人位置、匹配标志、匹配类型、阶段和入座标志。-1 表示编号不可用。对应的配置为 `"debug_details": true`。
+- **附加场景和匹配编号** 会显示 Flow 和 Scene 的编号与枚举名、HUD、本人位置、匹配标志、匹配类型、阶段、入座标志、请求类型、排位和休闲开关。-1 表示编号不可用。对应的配置为 `"debug_details": true`。
 - 回到菜单时可在面板核对最近联机记录。独立浮窗不使用示例文字，也不接收鼠标键盘输入。
+
+### Flow 和 Scene 对照
+
+[完整枚举表](src/game/labels.rs) 来自当前游戏运行时的 `app.constant.FlowMap.eID` 和 `app.constant.scn.Index`。游戏更新后编号可能改变。部分编号仅代表加载或资源管理，不会单独发送给 Steam。
+
+| 界面 | Flow | Scene |
+| --- | --- | --- |
+| 主菜单 | 49 MODE_SELECT | 5 eModeSelect |
+| 斗技战场 | 0 ESPORTS | 4 eESportsMainMenu |
+| 比赛间 | 15 CUSROM_ROOM（游戏原拼写）或 16 CUSTOM_ROOM_TEAM | 27 eCustomRoomMain |
+| 比赛间观战 | 15 或 16 | 28 eCustomRoomViewingMain |
+| 在线格斗中心 | 42 BATTLE_HUB | 102 eBattleHubMain |
+| 画廊 | 50 GALLERY | 119 eGalleryTop |
 
 ## 手动编辑 JSON
 
-只保存与内置值不同的项目。可以在游戏运行时使用文本编辑器，DLL 每秒重新检查一次。下例单独让回放显示双方。
+只保存与内置值不同的项目。可以在游戏运行时使用文本编辑器，DLL 每秒重新检查一次。下例单独让回放显示双方，并隐藏比赛间的公开设置。
 
 ```json
 {
@@ -63,6 +88,7 @@
   "separator": " - ",
   "player_separator": " | ",
   "show_p2": false,
+  "show_privacy": false,
   "debug_overlay": true,
   "debug_details": false,
   "scenes": { "CABINET_WAIT": "机台等待中", "RANKED_SEARCH": "排位匹配中" },
@@ -80,7 +106,7 @@
 
 Rust 在 [REFramework 原生插件回调](https://github.com/praydog/REFramework/blob/0a07faae46a6fc1c51cd1699a0cf99a3f9c2679f/src/mods/APIProxy.cpp#L247-L258) 中每半秒采样战斗 HUD、流程和角色槽位。只在有有效游戏数据时展示。没有战斗 HUD 时仍可通过场景、入座和匹配信号识别活动。原生采样超过 3 秒未更新时尝试恢复原名。
 
-[当前 REFramework 的 Lua 回调](https://github.com/praydog/REFramework/blob/0a07faae46a6fc1c51cd1699a0cf99a3f9c2679f/src/mods/ScriptRunner.cpp#L1137-L1178) 在部分联机对战中会暂停，面板可能暂时不可见。1.2 的原生浮窗、状态读取与 Steam 更新不依赖 Lua。排位等联机模式能否持续读取仍待实机确认。游戏和 REFramework 的原有限制保持不变。
+[当前 REFramework 的 Lua 回调](https://github.com/praydog/REFramework/blob/0a07faae46a6fc1c51cd1699a0cf99a3f9c2679f/src/mods/ScriptRunner.cpp#L1137-L1178) 在部分联机对战中会暂停，面板可能暂时不可见。原生浮窗、状态读取与 Steam 更新不依赖 Lua。排位等联机模式能否持续读取仍待实机确认。游戏和 REFramework 的原有限制保持不变。
 
 1. 训练时展开面板，查看「原生采样」中的模式与角色编号。例如维嘉与卢克为 26 和 2。
 2. 联机后返回菜单，若本次运行识别过 14–18 号模式，面板会显示「最近联机采样」。它只在本机内存保存最后一次编号，关闭插件或退出游戏即清除。该记录只说明读到了数据。
@@ -91,7 +117,7 @@ Rust 在 [REFramework 原生插件回调](https://github.com/praydog/REFramework
 - 开发环境为 Windows x64、REFramework 0a07faae、插件 API 1.15、Lua 5.4.3。依赖 Steam 内部接口，当前只启用已核对指纹的 steamclient64.dll 11.36.18.21。更新后若出现 `Unsupported Steam build`，标题更新会停用。
 - Steam 会话不可用、当前游戏不符或存在其他插件的标题时，不覆盖其他游戏或插件的显示。恢复标题也需要当前 Steam 会话可用。
 - 卸载时先关闭游戏，再移除上述 DLL 和 Lua。可保留 JSON。回退版本时请恢复升级前备份的 DLL、Lua 和 JSON。
-- 测试覆盖模拟原生字段和数组、Lua 面板、JSON 热重载与迁移、32 项游戏枚举、角色组合及还原逻辑。通过 REFramework 实机核对过格斗中心大厅和机台同为 Flow 42、Scene 102。实测坐上空机台时入座和匹配标志均变为 1，机台请求类型为 1，阶段为 8。v1.2.0 的 DLL 尚未完成游戏内验证，尤其是联机时的本人站位和排位、休闲匹配显示。
+- 自动化测试覆盖模拟原生字段和数组、Lua 面板、JSON 热重载与迁移、32 项游戏枚举、角色组合、场景切换和还原逻辑。通过 REFramework 实机核对过休闲赛搜索、公开比赛间和亚洲格斗中心的字段。其他地区、私人房间和新版 DLL 的好友端显示仍待实机确认。
 
 ## 源码构建
 

@@ -47,9 +47,24 @@ const MODES: [&str; 33] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Match {
     scene: Option<Scene>,
+    pub detail: Detail,
     mode: usize,
     p1: u8,
     p2: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    None,
+    Room {
+        players: Option<i64>,
+        capacity: Option<i64>,
+        access: Option<i64>,
+    },
+    Hub {
+        region: Option<i64>,
+        server: i64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,8 +78,17 @@ pub enum Scene {
     Casual,
     Both,
     Search,
+    Room,
+    RoomView,
+    Gallery,
+    Classic,
+    Avatar,
+    SelectFighter,
+    SelectStage,
+    SelectSide,
+    Title,
 }
-pub const SCENES: [&str; 8] = [
+pub const SCENES: [&str; 17] = [
     "MAIN_MENU",
     "FIGHTING_GROUND",
     "BATTLE_HUB",
@@ -73,12 +97,22 @@ pub const SCENES: [&str; 8] = [
     "CASUAL_SEARCH",
     "BOTH_SEARCH",
     "ONLINE_SEARCH",
+    "CUSTOM_ROOM",
+    "ROOM_VIEW",
+    "GALLERY",
+    "CLASSIC_GAME",
+    "AVATAR_ROOM",
+    "FIGHTER_SELECT",
+    "STAGE_SELECT",
+    "SIDE_SELECT",
+    "TITLE",
 ];
 
 impl Match {
     pub fn scene(scene: Scene) -> Self {
         Self {
             scene: Some(scene),
+            detail: Detail::None,
             mode: 0,
             p1: 0,
             p2: 0,
@@ -102,6 +136,7 @@ impl Match {
         };
         Some(Self {
             scene: None,
+            detail: Detail::None,
             mode,
             p1: fighter(p1),
             p2: fighter(p2),
@@ -127,6 +162,9 @@ pub struct Settings {
     pub debug_overlay: bool,
     pub debug_details: bool,
     scenes: Vec<Mode>,
+    show_population: bool,
+    show_privacy: bool,
+    show_server: bool,
     game: String,
     separator: String,
     player_separator: String,
@@ -208,7 +246,8 @@ pub fn document(input: &str) -> Result<Value, String> {
                 }
             }
             "enabled" | "debug_overlay" | "debug_details" | "game_name" | "separator"
-            | "player_separator" | "show_p2" => base[key] = value.clone(),
+            | "player_separator" | "show_p2" | "show_population" | "show_privacy"
+            | "show_server" => base[key] = value.clone(),
             _ => return Err(format!("Unknown setting {key}")),
         }
     }
@@ -370,6 +409,13 @@ impl Settings {
         Ok(Self {
             enabled,
             scenes,
+            show_population: table["show_population"]
+                .as_bool()
+                .ok_or("Check show_population")?,
+            show_privacy: table["show_privacy"]
+                .as_bool()
+                .ok_or("Check show_privacy")?,
+            show_server: table["show_server"].as_bool().ok_or("Check show_server")?,
             debug_overlay: table["debug_overlay"]
                 .as_bool()
                 .ok_or("Check debug_overlay")?,
@@ -382,6 +428,51 @@ impl Settings {
             modes,
             names,
         })
+    }
+
+    fn details(&self, detail: Detail) -> String {
+        match detail {
+            Detail::Room {
+                players,
+                capacity,
+                access,
+            } => {
+                let mut parts = Vec::new();
+                if self.show_privacy {
+                    // app.network.api.Enum.CustomRoomPublishSetting
+                    if let Some(label) = match access {
+                        Some(1) => Some("公开"),
+                        Some(2) => Some("私人"),
+                        Some(3) => Some("仅好友"),
+                        Some(4) => Some("俱乐部及好友"),
+                        _ => None,
+                    } {
+                        parts.push(label.to_owned());
+                    }
+                }
+                if self.show_population
+                    && let Some(n) = players.filter(|&n| n > 0)
+                {
+                    parts.push(match capacity {
+                        Some(max) if max >= n => format!("{n}/{max}"),
+                        _ => format!("{n}人"),
+                    });
+                }
+                parts.join(" ")
+            }
+            Detail::Hub { region, server } if self.show_server && server > 0 => {
+                let area = match region {
+                    Some(1) => "亚洲".to_owned(),
+                    Some(2) => "北美".to_owned(),
+                    Some(3) => "南美".to_owned(),
+                    Some(4) => "欧洲".to_owned(),
+                    Some(n) if n > 0 => format!("区域{n}"),
+                    _ => "服务器".to_owned(),
+                };
+                format!("{area}{server:04}")
+            }
+            _ => String::new(),
+        }
     }
 
     pub fn render(&self, state: Match) -> Option<String> {
@@ -402,10 +493,16 @@ impl Settings {
         } else {
             &style.single
         };
+        let mut label = mode.label.clone();
+        let details = self.details(state.detail);
+        if !details.is_empty() {
+            label.push_str(&self.player_separator);
+            label.push_str(&details);
+        }
         let mut text = template
             .replace("{game}", &self.game)
             .replace("{sep}", &self.separator)
-            .replace("{mode}", &mode.label)
+            .replace("{mode}", &label)
             .replace("{player_sep}", &self.player_separator)
             .replace("{p1}", a)
             .replace("{p2}", b);

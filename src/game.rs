@@ -1,5 +1,8 @@
 //! Read-only scene, queue, battle HUD, controller ownership and roster
 //! slots are read. No retained game object, game hook, input or gameplay writes.
+mod labels;
+pub(crate) mod location;
+
 use crate::{
     config::{Match, Scene},
     sdk::{Api, Frame, Object},
@@ -65,7 +68,7 @@ fn classify(hud: i64, flow: Option<i64>) -> Option<i64> {
     // have different numbering. Never infer a battle from a flow alone.
     match flow {
         Some(10 | 11) => Some(24),
-        Some(48..=52) => None,
+        Some(47..=52) => None,
         None | Some(0) => Some(hud),
         Some(id) if hud == 2 && id != 3 => None,
         Some(id) if matches!(hud, 3 | 4) && !matches!(id, 2 | 5) => None,
@@ -137,15 +140,18 @@ impl Context {
         // Type, request and saved preferences can all remain populated in an idle lobby.
         let searching =
             (self.matching || matches!(self.phase, 8..=19)) && !matches!(self.phase, 28..=32);
-        if searching && self.request == 0 {
-            return Some(match self.kind {
-                1 => Scene::Ranked,
-                2 => Scene::Casual,
-                6 => Scene::Both,
-                _ => match (self.rank, self.casual) {
-                    (true, true) => Scene::Both,
-                    (true, false) => Scene::Ranked,
-                    (false, true) => Scene::Casual,
+        // Phase 3 (Setting) reports IsMatching=true before a search.
+        // In phase 9 (Matchmake) MatchingType can stay Rank for a casual
+        // search. The accepted FG conditions describe the actual queues.
+        if self.request == 0 && matches!(self.phase, 8..=19) {
+            return Some(match (self.rank, self.casual) {
+                (true, true) => Scene::Both,
+                (true, false) => Scene::Ranked,
+                (false, true) => Scene::Casual,
+                _ => match self.kind {
+                    1 => Scene::Ranked,
+                    2 => Scene::Casual,
+                    6 => Scene::Both,
                     _ => Scene::Search,
                 },
             });
@@ -164,16 +170,67 @@ impl Context {
 
     fn place(self) -> Option<Scene> {
         match self.scene {
+            Some(3) => Some(Scene::Title),
             Some(4) => Some(Scene::Ground),
             Some(5 | 6 | 52..=54) => Some(Scene::Menu),
-            _ if self.hub() => Some(Scene::Hub),
-            _ if self.flow == Some(49) => Some(Scene::Menu),
-            _ if self.flow == Some(0) && self.scene.is_none() => Some(Scene::Ground),
-            _ => None,
+            Some(8) => Some(Scene::SelectSide),
+            Some(9) => Some(Scene::SelectStage),
+            Some(10 | 110) => Some(Scene::SelectFighter),
+            Some(21..=27) => Some(Scene::Room),
+            Some(28) => Some(Scene::RoomView),
+            Some(77) => Some(Scene::Avatar),
+            Some(94..=109) => Some(Scene::Hub),
+            Some(119..=124) => Some(Scene::Gallery),
+            Some(125 | 126) => Some(Scene::Classic),
+            _ => match self.flow {
+                Some(15 | 16) => Some(Scene::Room),
+                Some(35) => Some(Scene::Avatar),
+                Some(42 | 43) => Some(Scene::Hub),
+                Some(44 | 50..=52) => Some(Scene::Gallery),
+                Some(47 | 48) => Some(Scene::Classic),
+                Some(49) => Some(Scene::Menu),
+                Some(0) if self.scene.is_none() => Some(Scene::Ground),
+                _ => None,
+            },
         }
     }
 
+    fn location(self, f: &Frame<'_>, place: Scene) -> Match {
+        location::scene(
+            f,
+            place,
+            self.scene == Some(27),
+            self.flow == Some(42) && self.scene == Some(102),
+        )
+    }
+
+    // These setup and exploration scenes have no battle HUD. Reuse mode
+    // labels without inventing fighters or classifying generic flow IDs.
+    fn fallback(self, f: &Frame<'_>) -> Option<Match> {
+        if let Some(place) = self.place() {
+            return Some(self.location(f, place));
+        }
+        let mode = match self.scene {
+            Some(33) => 2,
+            Some(34) => 18,
+            Some(35 | 36) => 5,
+            Some(37 | 38) => 6,
+            Some(39 | 40) => 7,
+            Some(41..=43) => 24,
+            Some(44 | 45) => 25,
+            Some(56..=60) => 9,
+            Some(111..=117) => 1,
+            _ if self.flow == Some(21) => 9,
+            _ => return None,
+        };
+        Match::new(mode, 0, 0)
+    }
+
     fn foreground(self) -> Option<Scene> {
+        // The room main/viewing scenes can retain the previous round's HUD.
+        if matches!(self.scene, Some(21..=28)) {
+            return self.place();
+        }
         // Live matches have priority over stale queue flags. Waiting at a
         // cabinet or searching in the background supersedes offline training.
         if matches!(self.hud, Some(14..=18 | 24 | 25)) || matches!(self.flow, Some(10 | 11)) {
@@ -260,17 +317,17 @@ fn identify(f: &Frame<'_>, desc: Object, mode: i64, players: [i64; 2]) -> Option
 
 fn resolve(c: Context, f: &Frame<'_>, desc: Option<Object>) -> (Option<Match>, Option<usize>) {
     if let Some(place) = c.foreground() {
-        return (Some(Match::scene(place)), None);
+        return (Some(c.location(f, place)), None);
     }
     let Some((mode, desc)) = c.hud.and_then(|m| classify(m, c.flow)).zip(desc) else {
-        return (c.place().map(Match::scene), None);
+        return (c.fallback(f), None);
     };
     let (a, b) = f
         .static_field(c"gBattle", c"Player")
         .and_then(|p| roster(f, p))
         .unwrap_or_default();
     if matches!(mode, 2 | 3 | 4 | 24) && (a.is_none() || b.is_none()) {
-        return (c.place().map(Match::scene), None);
+        return (c.fallback(f), None);
     }
     let mut players = [a.unwrap_or_default(), b.unwrap_or_default()];
     let side = identify(f, desc, mode, players);
@@ -286,9 +343,11 @@ pub(super) fn sample(frame: &Frame<'_>) -> Option<Match> {
     c.hud = battle.map(|(_, m)| m);
     let (result, side) = resolve(c, frame, battle.map(|(o, _)| o));
     crate::overlay::detail(format!(
-        "Flow {}   Scene {}   HUD {}   本人 {}\n匹配 {}   类型 {}   阶段 {}   入座 {}",
+        "Flow {} {}   Scene {} {}\nHUD {}   本人 {}   匹配 {}   类型 {}   阶段 {}   入座 {}\n请求 {}   排位 {}   休闲 {}",
         c.flow.unwrap_or(-1),
+        labels::name(labels::FLOW, c.flow),
         c.scene.unwrap_or(-1),
+        labels::name(labels::SCENE, c.scene),
         c.hud.unwrap_or(-1),
         match side {
             Some(1) => "2P",
@@ -298,7 +357,10 @@ pub(super) fn sample(frame: &Frame<'_>) -> Option<Match> {
         c.matching as u8,
         c.kind,
         c.phase,
-        c.seated as u8
+        c.seated as u8,
+        c.request,
+        c.rank as u8,
+        c.casual as u8
     ));
     result
 }
@@ -312,6 +374,7 @@ mod tests {
             flow: Some(3),
             hud: Some(2),
             matching: true,
+            phase: 9,
             kind: 2,
             ..Default::default()
         };
@@ -329,6 +392,66 @@ mod tests {
         c.phase = 0;
         assert_eq!(c.foreground(), None);
     }
+    #[test]
+    fn accepted_queue_conditions_override_stale_type() {
+        let mut c = Context {
+            flow: Some(0),
+            scene: Some(4),
+            matching: true,
+            phase: 3,
+            kind: 1,
+            rank: true,
+            casual: true,
+            ..Default::default()
+        };
+        assert_eq!(c.foreground(), Some(Scene::Ground));
+        c.phase = 9;
+        c.rank = false;
+        assert_eq!(c.foreground(), Some(Scene::Casual));
+        c.flow = Some(3);
+        c.scene = Some(14);
+        c.hud = Some(2);
+        assert_eq!(c.foreground(), Some(Scene::Casual));
+        c.rank = true;
+        assert_eq!(c.foreground(), Some(Scene::Both));
+        c.kind = 2;
+        c.casual = false;
+        assert_eq!(c.foreground(), Some(Scene::Ranked));
+        c.phase = 31;
+        assert_eq!(c.foreground(), None);
+        c.phase = 9;
+        c.request = 3;
+        assert_eq!(c.foreground(), None);
+    }
+
+    #[test]
+    fn room_and_hub_scenes_use_the_live_enum() {
+        assert_eq!(labels::name(labels::FLOW, Some(42)), "BATTLE_HUB");
+        assert_eq!(labels::name(labels::SCENE, Some(27)), "eCustomRoomMain");
+        assert_eq!(labels::name(labels::SCENE, Some(999)), "—");
+        let mut c = Context {
+            flow: Some(15),
+            scene: Some(27),
+            hud: Some(17),
+            ..Default::default()
+        };
+        assert_eq!(c.foreground(), Some(Scene::Room));
+        c.scene = Some(14);
+        assert_eq!(c.foreground(), None);
+        c.scene = Some(28);
+        assert_eq!(c.foreground(), Some(Scene::RoomView));
+        c.hud = None;
+        c.scene = None;
+        c.flow = Some(16);
+        assert_eq!(c.foreground(), Some(Scene::Room));
+        c.flow = Some(50);
+        assert_eq!(c.foreground(), Some(Scene::Gallery));
+        c.flow = Some(48);
+        assert_eq!(c.foreground(), Some(Scene::Classic));
+        c.flow = Some(49);
+        assert_eq!(c.foreground(), Some(Scene::Menu));
+    }
+
     #[test]
     fn idle_hub_and_menus() {
         let mut c = Context {

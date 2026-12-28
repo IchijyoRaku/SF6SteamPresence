@@ -2,6 +2,9 @@
   "enabled": true,
   "debug_overlay": false,
   "debug_details": false,
+  "show_population": true,
+  "show_privacy": true,
+  "show_server": true,
   "scenes": {
     "MAIN_MENU": "主菜单",
     "FIGHTING_GROUND": "斗技战场",
@@ -10,7 +13,16 @@
     "RANKED_SEARCH": "排位赛匹配中",
     "CASUAL_SEARCH": "休闲赛匹配中",
     "BOTH_SEARCH": "排位 / 休闲匹配中",
-    "ONLINE_SEARCH": "匹配中"
+    "ONLINE_SEARCH": "匹配中",
+    "CUSTOM_ROOM": "比赛间",
+    "ROOM_VIEW": "比赛间观战",
+    "GALLERY": "画廊",
+    "CLASSIC_GAME": "经典游戏",
+    "AVATAR_ROOM": "虚拟形象比赛间",
+    "FIGHTER_SELECT": "选择角色",
+    "STAGE_SELECT": "选择场地",
+    "SIDE_SELECT": "选择站位",
+    "TITLE": "标题画面"
   },
   "game_name": "街霸6",
   "separator": " - ",

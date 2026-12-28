@@ -1,4 +1,4 @@
--- SF6 Steam Presence · 1.2
+-- SF6 Steam Presence · 1.3
 -- Lua 只编辑配置。DLL 提供当前设置和预览，校验后原子写入 JSON。
 local cfg, defaults, revision, pending, error_text, confirming
 local mode_keys, modes, ids, fighters
@@ -109,7 +109,7 @@ local function draw()
         return
     end
     defaults = defaults or json.load_string(sf6_presence_defaults())
-    if defaults and not defaults.scenes then
+    if defaults and (not defaults.scenes or not defaults.scenes.CUSTOM_ROOM) then
         imgui.text("当前进程仍在运行旧版 DLL，重启游戏后启用新版。")
         return
     end
@@ -143,8 +143,13 @@ local function draw()
         imgui.tree_pop()
     end
     if imgui.tree_node("场景和待战名称") then
+        edit(cfg, "show_population", "显示比赛间人数")
+        edit(cfg, "show_privacy", "显示比赛间公开设置")
+        edit(cfg, "show_server", "显示格斗中心服务器")
         local names = {"MAIN_MENU", "FIGHTING_GROUND", "BATTLE_HUB", "CABINET_WAIT",
-            "RANKED_SEARCH", "CASUAL_SEARCH", "BOTH_SEARCH", "ONLINE_SEARCH"}
+            "RANKED_SEARCH", "CASUAL_SEARCH", "BOTH_SEARCH", "ONLINE_SEARCH",
+            "CUSTOM_ROOM", "ROOM_VIEW", "GALLERY", "CLASSIC_GAME", "AVATAR_ROOM",
+            "FIGHTER_SELECT", "STAGE_SELECT", "SIDE_SELECT", "TITLE"}
         for _, key in ipairs(names) do
             edit(cfg.scenes, key, defaults.scenes[key] .. "##" .. key)
         end
