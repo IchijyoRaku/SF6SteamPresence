@@ -4,7 +4,7 @@
 
 [下载安装包](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) · [安装和升级](#安装和升级) · [手动编辑 JSON](#手动编辑-json) · [调试与验证](#调试与验证)
 
-> **兼容性**　v1.4.0 适用于 Windows x64，依赖 REFramework 和指纹匹配的 `steamclient64.dll` 11.36.18.21。[查看原因和限制](#兼容性与还原)
+> **兼容性**　v1.4.1 适用于 Windows x64，需要 REFramework 和运行中的 Steam 客户端。Steam 更新后无需重新匹配文件指纹。[查看原因和限制](#兼容性与还原)
 
 ## 功能说明
 
@@ -38,7 +38,7 @@
 ## 安装和升级
 
 1. 关闭游戏，确保已安装适用于《街霸 6》的 [REFramework](https://github.com/praydog/REFramework)。升级前建议备份原有的 DLL、Lua 和 JSON。
-2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.4.0.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
+2. 在 [Releases](https://github.com/IchijyoRaku/SF6SteamPresence/releases/latest) 下载 `SF6SteamPresence-1.4.1.zip`。GitHub 自动生成的 Source code 压缩包不含 DLL。
 3. 解压安装包，把其中的 `reframework` 文件夹合并到 `StreetFighter6.exe` 所在目录。升级时同时替换 DLL 和 Lua。
 4. 启动游戏，按[功能说明](#功能说明)打开设置面板。
 
@@ -118,7 +118,9 @@ Rust 在 [REFramework 原生插件回调](https://github.com/praydog/REFramework
 
 **为什么状态和游戏名在同一行？**　[Steam 官方的第二行状态](https://partner.steamgames.com/doc/api/ISteamFriends#SetRichPresence)需要游戏发布的本地化模板。2026-12-28 通过 `Community.GetAppRichPresenceLocalization` 查询了街霸 6 的 30 种语言，Steam 均只返回 AppID，[响应中的模板列表](https://github.com/SteamDatabase/Protobufs/blob/master/steam/steammessages_community.steamclient.proto#L59-L77)为空。插件通过 [Steam 客户端内部接口](src/steam.rs)更新当前游戏会话的标题，不会修改商店名称或 AppID。
 
-**Steam 更新后需要更新插件吗？**　v1.4.0 校验整个 `steamclient64.dll` 文件的 SHA-256。文件内容改变时，即使实际接口仍兼容，这一版也会停用标题更新并提示 `Unsupported Steam build`。校验是为了降低内部方法位置或参数变化时调用错误函数的风险。Steam 的每次更新并不一定都改变这个文件。
+**Steam 更新后需要更新插件吗？**　从 v1.4.1 起，插件不再校验 `steamclient64.dll` 的文件哈希，也不限定 Steam 客户端版本。只要所需接口仍然兼容，就能继续使用。插件只引用游戏已经加载的 Steam 模块，检查所需接口和函数地址，并在更新标题前核对登录用户、游戏 ID 和现有标题。
+
+如果提示 `Steam interface unavailable or incompatible`，插件会停止本次运行中的标题更新。内部接口的参数或方法顺序可能变化，运行时检查无法排除所有不兼容。若 Steam 升级后出现异常，请先移除插件 DLL，再检查是否有适配版本。
 
 - 开发环境为 Windows x64、REFramework 0a07faae、插件 API 1.15、Lua 5.4.3。
 - Steam 会话不可用、当前游戏不符或存在其他插件的标题时，不覆盖其他游戏或插件的显示。恢复标题也需要当前 Steam 会话可用。

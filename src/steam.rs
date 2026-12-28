@@ -1,19 +1,18 @@
 //! Narrow adapter for the current, local SF6 game title.
 //! Every interface and its private pipe stay on one worker thread.
 use crate::config::LIMIT;
-use sha2::{Digest, Sha256};
+mod interfaces;
+use interfaces::{Client, Engine, Friends, Shared};
 use std::{
-    ffi::{CStr, OsString, c_char, c_void},
-    fs, mem,
-    os::windows::ffi::OsStringExt,
-    path::PathBuf,
+    ffi::{CStr, c_char, c_void},
+    mem,
     ptr::{self, NonNull},
 };
 use windows_sys::{
     Win32::{
         Foundation::{FreeLibrary, HMODULE},
         System::{
-            LibraryLoader::{GetModuleFileNameW, GetModuleHandleExW, GetProcAddress},
+            LibraryLoader::{GetModuleHandleExW, GetProcAddress},
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
         },
     },
@@ -21,13 +20,8 @@ use windows_sys::{
 };
 
 const APP: u32 = 1_364_780;
-// Steam client 11.36.18.21. Reverify all private interfaces before adding a build.
-const SUPPORTED: [u8; 32] = [
-    0x86, 0x73, 0x32, 0x71, 0x33, 0x7f, 0x4d, 0xa1, 0x21, 0xbe, 0x79, 0xdb, 0xf1, 0x11, 0x23, 0x73,
-    0xff, 0xe1, 0xdc, 0x96, 0x48, 0x4e, 0x4f, 0x5d, 0x88, 0x82, 0xf4, 0xbd, 0xaf, 0xe0, 0xa8, 0xb1,
-];
 const NOT_PLAYING: &str = "Waiting for Steam to show Street Fighter 6";
-pub const UNSUPPORTED: &str = "Unsupported Steam build. Title unchanged.";
+pub const UNSUPPORTED: &str = "Steam interface unavailable or incompatible. Title updates stopped.";
 type Obj = NonNull<c_void>;
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -67,25 +61,14 @@ impl Module {
         if unsafe { GetModuleHandleExW(0, w!("steamclient64.dll"), &mut handle) } == 0 {
             return Err("Waiting for the in-game Steam client");
         }
-        let module = Self(handle);
-        let mut wide = vec![0u16; 32768];
-        let len =
-            unsafe { GetModuleFileNameW(handle, wide.as_mut_ptr(), wide.len() as u32) } as usize;
-        if len == 0 || len >= wide.len() {
-            return Err(UNSUPPORTED);
-        }
-        let path = PathBuf::from(OsString::from_wide(&wide[..len]));
-        let bytes = fs::read(path).map_err(|_| "Could not verify Steam build")?;
-        if Sha256::digest(&bytes).as_slice() != SUPPORTED {
-            return Err(UNSUPPORTED);
-        }
-        Ok(module)
+        Ok(Self(handle))
     }
 
     fn interface(&self, name: &CStr) -> Result<Obj> {
         type Factory = unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_void;
         let address = unsafe { GetProcAddress(self.0, c"CreateInterface".as_ptr().cast()) }
             .ok_or(UNSUPPORTED)?;
+        self.code(address as *const c_void)?;
         let factory: Factory = unsafe { mem::transmute(address) };
         let mut error = -1;
         let object = unsafe { factory(name.as_ptr(), &mut error) };
@@ -104,19 +87,9 @@ impl Drop for Module {
     }
 }
 
-// Each slot below has the x64 C++ ABI, with the owning object as the first argument.
-// All calls are restricted to the exact checked image and versioned interfaces.
-macro_rules! method {
-    ($obj:expr, $slot:literal, ($($arg:ty),*) -> $out:ty) => {{
-        type FnPtr = unsafe extern "system" fn(Obj, $($arg),*) -> $out;
-        let vtable = *$obj.as_ptr().cast::<*const FnPtr>();
-        *vtable.add($slot)
-    }};
-}
-
 struct Pipe {
-    _module: Module,
-    client: Obj,
+    module: Module,
+    client: Client,
     pipe: i32,
     user: i32,
 }
@@ -124,52 +97,55 @@ impl Drop for Pipe {
     fn drop(&mut self) {
         unsafe {
             if self.user > 0 {
-                method!(self.client, 4, (i32,i32) -> ())(self.client, self.pipe, self.user);
+                (self.client.release)(self.client.obj, self.pipe, self.user);
             }
-            method!(self.client, 1, (i32) -> bool)(self.client, self.pipe);
+            (self.client.close)(self.client.obj, self.pipe);
         }
     }
 }
 
 pub struct Session {
     _pipe: Pipe,
-    friends: Obj,
-    shared: Obj,
+    friends: Friends,
+    shared: Shared,
     channel: u32,
     owner: u64,
 }
 
 impl Session {
     pub fn open() -> Result<Self> {
-        let owner = active_player().ok_or(NOT_PLAYING)?;
+        Self::connect(active_player().ok_or(NOT_PLAYING)?)
+    }
+
+    fn connect(owner: u64) -> Result<Self> {
         let module = Module::current()?;
         let client = module.interface(c"SteamClient020")?;
         let engine = module.interface(c"CLIENTENGINE_INTERFACE_VERSION005")?;
         unsafe {
-            let pipe = method!(client, 0, () -> i32)(client);
+            let client = Client::bind(&module, client)?;
+            let engine = Engine::bind(&module, engine)?;
+            let pipe = (client.create)(client.obj);
             if pipe <= 0 {
                 return Err("Steam pipe unavailable");
             }
             let mut link = Pipe {
-                _module: module,
+                module,
                 client,
                 pipe,
                 user: 0,
             };
-            let user = method!(client, 2, (i32) -> i32)(client, pipe);
+            let user = (link.client.connect)(link.client.obj, pipe);
             if user <= 0 {
                 return Err("Steam user unavailable");
             }
             link.user = user;
-            let friends = NonNull::new(method!(engine, 13, (i32,i32) -> *mut c_void)(
-                engine, user, pipe,
-            ))
-            .ok_or(UNSUPPORTED)?;
-            let shared = NonNull::new(method!(engine, 69, (i32,i32) -> *mut c_void)(
-                engine, user, pipe,
-            ))
-            .ok_or(UNSUPPORTED)?;
-            let channel = method!(shared, 0, () -> u32)(shared);
+            let friends =
+                NonNull::new((engine.friends)(engine.obj, user, pipe)).ok_or(UNSUPPORTED)?;
+            let friends = Friends::bind(&link.module, friends)?;
+            let shared =
+                NonNull::new((engine.shared)(engine.obj, user, pipe)).ok_or(UNSUPPORTED)?;
+            let shared = Shared::bind(&link.module, shared)?;
+            let channel = (shared.open)(shared.obj);
             if channel == 0 || channel == u32::MAX {
                 return Err("Steam connection unavailable");
             }
@@ -191,22 +167,12 @@ impl Session {
         // the other fields and require the exact game, not just the low bits.
         let mut info = [0u64; 16];
         unsafe {
-            let ok = method!(self.friends, 23, (u64,*mut u64) -> bool)(
-                self.friends,
-                self.owner,
-                info.as_mut_ptr(),
-            );
+            let ok = (self.friends.game)(self.friends.obj, self.owner, info.as_mut_ptr());
             if !ok || info[0] != u64::from(APP) {
                 return Err(NOT_PLAYING);
             }
-            let value = method!(self.friends, 24, (u64) -> *const c_char)(self.friends, self.owner);
-            if value.is_null() {
-                return Err("Steam title unavailable");
-            }
-            CStr::from_ptr(value)
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|_| "Steam title unreadable")
+            let value = (self.friends.title)(self.friends.obj, self.owner);
+            interfaces::title(value)
         }
     }
 
@@ -219,8 +185,8 @@ impl Session {
         }
         let message = game_title(title, std::process::id());
         let sent = unsafe {
-            method!(self.shared, 2, (u32,*const u8,u32) -> bool)(
-                self.shared,
+            (self.shared.send)(
+                self.shared.obj,
                 self.channel,
                 message.as_ptr(),
                 message.len() as u32,
@@ -233,7 +199,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         unsafe {
-            method!(self.shared, 1, (u32) -> ())(self.shared, self.channel);
+            (self.shared.close)(self.shared.obj, self.channel);
         }
     }
 }
@@ -260,6 +226,43 @@ fn game_title(title: &str, mut pid: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Opt-in local smoke test. The production plugin only uses an already
+    // loaded module. Do not publish a title or launch a game for this test.
+    #[test]
+    #[ignore = "requires a running Steam client and SF6_TEST_STEAMCLIENT"]
+    fn live_interfaces_read_only() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::LibraryLoader::{
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+        };
+        let path = std::path::PathBuf::from(std::env::var_os("SF6_TEST_STEAMCLIENT").unwrap());
+        assert!(path.is_absolute() && path.file_name().unwrap() == "steamclient64.dll");
+        // Normalize slash-separated absolute paths for dependent DLL lookup.
+        let path = path.canonicalize().unwrap();
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let handle = unsafe {
+            LoadLibraryExW(
+                wide.as_ptr(),
+                ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+        };
+        assert!(!handle.is_null(), "{}", std::io::Error::last_os_error());
+        let _module = Module(handle);
+        let account = dword(
+            w!("Software\\Valve\\Steam\\ActiveProcess"),
+            w!("ActiveUser"),
+        )
+        .unwrap();
+        assert_ne!(account, 0);
+        let session = Session::connect(0x0110_0001_0000_0000 | u64::from(account)).unwrap();
+        if active_player().is_some() {
+            session.original_or_current().unwrap();
+        } else {
+            assert_eq!(session.original_or_current(), Err(NOT_PLAYING));
+        }
+    }
 
     #[test]
     fn uses_real_app_id_and_utf8_byte_lengths() {
