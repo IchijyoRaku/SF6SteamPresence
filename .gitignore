@@ -1,0 +1,12 @@
+/target/
+/reframework/data/
+/reframework/plugins/
+*.dll
+*.pdb
+*.zip
+*.tmp
+*.bak
+.env
+.env.*
+.idea/
+.vscode/

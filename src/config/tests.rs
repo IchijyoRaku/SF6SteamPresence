@@ -1,0 +1,174 @@
+use super::*;
+
+#[test]
+fn non_battle_titles_use_no_stale_fighters() {
+    let profile = Settings::parse(r#"{"game_name":"","show_p2":true,"debug_overlay":true,"scenes":{"CABINET_WAIT":"机台排队","MAIN_MENU":""}}"#).unwrap();
+    assert!(profile.debug_overlay && !profile.debug_details);
+    assert_eq!(profile.render(Match::scene(Scene::Menu)), None);
+    for (scene, label) in [
+        (Scene::Cabinet, "机台排队"),
+        (Scene::Ground, "斗技战场"),
+        (Scene::Hub, "格斗中心"),
+        (Scene::Ranked, "排位赛匹配中"),
+        (Scene::Casual, "休闲赛匹配中"),
+    ] {
+        assert_eq!(
+            profile.render(Match::scene(scene)).unwrap(),
+            format!("Street Fighter 6 - {label}")
+        );
+    }
+}
+
+fn render(config: &str, mode: i64, p1: i64, p2: i64) -> Option<String> {
+    Settings::parse(config)
+        .unwrap()
+        .render(Match::new(mode, p1, p2)?)
+}
+
+fn assert_title(actual: &str, expected: &str) {
+    assert!(actual.len() <= LIMIT);
+    if expected.len() <= LIMIT {
+        assert_eq!(actual, expected);
+    } else {
+        let prefix = actual.strip_suffix('…').expect("missing ellipsis");
+        assert!(expected.starts_with(prefix));
+        let next = expected[prefix.len()..].chars().next().unwrap();
+        assert!(actual.len() + next.len_utf8() > LIMIT);
+    }
+}
+
+#[test]
+fn all_modes_and_roster_pairs_with_and_without_p2() {
+    let single = Settings::parse(DEFAULTS).unwrap();
+    let double = Settings::parse(r#"{"show_p2":true}"#).unwrap();
+    assert_eq!(single.names.len(), 32);
+    assert_eq!(single.modes.len(), 32);
+    for (index, mode) in single.modes.iter().enumerate() {
+        let label = &mode.label;
+        for (&a, name_a) in &single.names {
+            for (&b, name_b) in &single.names {
+                let state = Match::new((index + 1) as i64, a.into(), b.into()).unwrap();
+                let one = single.render(state).unwrap();
+                let both = double.render(state).unwrap();
+                assert_title(&one, &format!("街霸6 - {label} | {name_a}"));
+                assert_title(&both, &format!("街霸6 - {label} | {name_a} vs {name_b}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn default_and_partial_settings_preserve_missing_aliases() {
+    for config in [DEFAULTS, "{}"] {
+        assert_eq!(render(config, 2, 26, 2).unwrap(), "街霸6 - 训练 | 维嘉");
+    }
+    let config = r#"{
+        "game_name": "",
+        "separator": " / ",
+        "player_separator": " · ",
+        "show_p2": true,
+        "modes": {"TRAINING": "练习"},
+        "characters": {"26": "Bison"}
+    }"#;
+    assert_eq!(
+        render(config, 2, 26, 2).unwrap(),
+        "Street Fighter 6 / 练习 · Bison vs 卢克"
+    );
+    assert_eq!(
+        render(config, 2, 26, 0).unwrap(),
+        "Street Fighter 6 / 练习 · Bison"
+    );
+    assert_eq!(render(config, 2, 0, 2).unwrap(), "Street Fighter 6 / 练习");
+    assert_eq!(
+        render(config, 24, 1, 0).unwrap(),
+        "Street Fighter 6 / 回放 · 隆"
+    );
+}
+
+#[test]
+fn custom_templates_and_per_mode_overrides() {
+    let config = r#"{
+        "game_name": "SF6",
+        "format": {"single": "{game}{sep}{mode} [{p1}]"},
+        "override": {
+            "REPLAY": {
+                "show_p2": true,
+                "both": "{game}{sep}{mode}{player_sep}{p1} / {p2}"
+            }
+        }
+    }"#;
+    assert_eq!(render(config, 24, 1, 9).unwrap(), "SF6 - 回放 | 隆 / 嘉米");
+    assert_eq!(render(config, 24, 1, 0).unwrap(), "SF6 - 回放 [隆]");
+    assert_eq!(render(config, 2, 1, 9).unwrap(), "SF6 - 训练 [隆]");
+    assert_eq!(render(config, 24, 0, 9).unwrap(), "SF6 - 回放");
+}
+
+#[test]
+fn compact_saves_only_changes_and_round_trips() {
+    assert_eq!(compact(&document("{}").unwrap()).unwrap().trim(), "{}");
+    let full = document(r#"{"characters":{"26":"Bison"},"show_p2":true}"#).unwrap();
+    let saved = compact(&full).unwrap();
+    assert!(!saved.contains("TRAINING"));
+    assert!(!saved.contains("卢克"));
+    assert_eq!(document(&saved).unwrap(), full);
+}
+
+#[test]
+fn legacy_templates_and_overrides_migrate_once() {
+    let toml = r#"
+        game_name = "SF6"
+        [format]
+        single = "{game}{sep}{mode} {p1}"
+        [characters]
+        26 = "Bison"
+        [override.REPLAY]
+        show_p2 = true
+        both = "{mode} {p1} / {p2}"
+        [override.ARCADE]
+        single = "{mode}【{p1}】"
+    "#;
+    let json = migrate(toml).unwrap();
+    assert_eq!(render(&json, 2, 26, 2).unwrap(), "SF6 - 训练 | Bison");
+    assert_eq!(render(&json, 24, 26, 2).unwrap(), "回放 | Bison / 卢克");
+    assert_eq!(render(&json, 1, 26, 2).unwrap(), "街机【Bison】");
+    assert!(migrate("enabled = ???").is_err());
+}
+
+#[test]
+fn reject_incomplete_or_invalid_reloads() {
+    for invalid in [
+        "",
+        r#"{"enabled":"#,
+        r#"{"enabled":"false"}"#,
+        r#"{"separator":"\n"}"#,
+        r#"{"player_separator":"\u0000"}"#,
+        r#"{"format":{"single":"{p2}"}}"#,
+        r#"{"format":{"both":"{p3}"}}"#,
+        r#"{"format":{"mode_only":"{mode} {p1}"}}"#,
+        r#"{"modes":{"BAD_KEY":"训练"}}"#,
+        r#"{"override":{"BAD_KEY":{"show_p2":true}}}"#,
+        r#"{"override":{"TRAINING":{"show_p2":1}}}"#,
+    ] {
+        assert!(Settings::parse(invalid).is_err(), "accepted {invalid:?}");
+    }
+}
+
+#[test]
+fn bom_and_utf8_byte_limit() {
+    let alias = "街".repeat(18);
+    let config = format!("\u{feff}{{\"characters\":{{\"26\":\"{alias}\"}}}}");
+    let title = render(&config, 2, 26, 2).unwrap();
+    assert_title(&title, &format!("街霸6 - 训练 | {alias}"));
+}
+
+#[test]
+fn restore_conditions() {
+    for mode in [0, -1, 33, 1000] {
+        assert_eq!(render("{}", mode, 1, 2), None);
+    }
+    assert_eq!(render(r#"{"enabled":false}"#, 2, 26, 2), None);
+    let hidden = r#"{"modes":{"REPLAY":""}}"#;
+    assert_eq!(render(hidden, 24, 1, 2), None);
+    assert_eq!(render(hidden, 2, 26, 2).unwrap(), "街霸6 - 训练 | 维嘉");
+    assert_eq!(render("{}", 9, 23, 24).unwrap(), "街霸6 - 环球游历");
+}
