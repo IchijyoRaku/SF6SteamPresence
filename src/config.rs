@@ -121,6 +121,14 @@ impl Match {
             p2: 0,
         }
     }
+
+    pub fn queue(scene: Scene, fighter: Option<u8>) -> Self {
+        Self {
+            p1: fighter.unwrap_or_default(),
+            ..Self::scene(scene)
+        }
+    }
+
     pub fn scene_key(self) -> Option<&'static str> {
         self.scene.map(|v| SCENES[v as usize])
     }
@@ -375,11 +383,15 @@ impl Settings {
                 .ok_or_else(|| format!("Check modes.{key}"))?
                 .trim()
                 .to_owned();
-            let style = if overrides.contains_key(*key) {
+            let mut style = if overrides.contains_key(*key) {
                 style.with_overrides(section(overrides, key)?, key)?
             } else {
                 style.clone()
             };
+            // A practice dummy is not an opponent, even with an old per-mode override.
+            if matches!(*key, "TRAINING" | "MISSION") {
+                style.show_p2 = false;
+            }
             modes.push(Mode { label, style });
         }
 

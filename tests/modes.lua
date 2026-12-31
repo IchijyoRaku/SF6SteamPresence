@@ -17,7 +17,7 @@ local defaults = {
     debug_overlay=false,debug_details=false,
     enabled = true, show_p2 = false, game_name = "街霸6",
     separator = " - ", player_separator = " | ",
-    modes = { TRAINING = "训练", REPLAY = "回放" },
+    modes = { TRAINING = "训练", REPLAY = "回放", MISSION = "连招锻炼" },
     characters = { ["2"] = "卢克", ["26"] = "维嘉" },
     format = { single = "{mode}{player_sep}{p1}", both = "{p1} vs {p2}", mode_only = "{mode}" },
 }
@@ -81,14 +81,15 @@ assert(saved.game_name == "街霸6")
 assert(draw():find("SF6/训练 · 维嘉", 1, true))
 tick(0.4)
 assert(saved.game_name == "SF6" and writes == 3)
-draw({["选择角色"] = 2, ["显示名称##26"] = "Bison", ["选择模式"] = 2, ["模式名称##TRAINING"] = "练习"})
+assert(draw({["选择模式"] = 1}):find("此模式只显示本人角色。", 1, true))
+assert(draw({["选择角色"] = 2, ["显示名称##26"] = "Bison", ["选择模式"] = 3, ["模式名称##TRAINING"] = "练习"}):find("此模式只显示本人角色。", 1, true))
 handlers.on_config_save()
 assert(saved.characters["26"] == "Bison" and saved.modes.TRAINING == "练习")
-draw({["角色显示"] = 2, ["仅模式##mode"] = "{game}"})
-assert(saved.override.TRAINING.show_p2 == false and saved.override.TRAINING.mode_only == "{game}")
+draw({["选择模式"] = 2, ["角色显示"] = 2, ["仅模式##mode"] = "{game}"})
+assert(saved.override.REPLAY.show_p2 == false and saved.override.REPLAY.mode_only == "{game}")
 draw({["角色显示"] = 1, ["仅模式##mode"] = "{mode}"})
 assert(saved.override == nil)
-draw({["重置此模式"] = true, ["重置此角色"] = true})
+draw({["选择模式"] = 3, ["重置此模式"] = true, ["重置此角色"] = true})
 assert(saved.characters["26"] == "维嘉" and saved.modes.TRAINING == "训练")
 draw({["只显示 1P"] = "bad"})
 tick(1)

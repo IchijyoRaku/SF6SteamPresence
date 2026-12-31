@@ -194,10 +194,10 @@ mod tests {
         let legacy = path.with_extension("toml");
         fs::write(&legacy, "game_name = 'SF6'\nshow_p2 = true\n").unwrap();
         let mut p = Profile::open(path.clone());
-        let m = Match::new(2, 26, 2).unwrap();
+        let m = Match::new(24, 26, 2).unwrap();
         assert_eq!(
             p.active.as_ref().unwrap().render(m).unwrap(),
-            "SF6 - 训练 | 维嘉 vs 卢克"
+            "SF6 - 回放 | 维嘉 vs 卢克"
         );
         p.save(r#"{"enabled":false}"#).unwrap();
         assert!(!Profile::open(path.clone()).active.unwrap().enabled);
@@ -210,7 +210,7 @@ mod tests {
         assert!(p.error.is_none());
         assert_eq!(
             p.active.as_ref().unwrap().render(m).unwrap(),
-            "街霸 - 训练 | 维嘉"
+            "街霸 - 回放 | 维嘉"
         );
         fs::remove_file(&path).unwrap();
         p.reload();

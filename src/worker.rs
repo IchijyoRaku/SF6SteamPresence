@@ -52,6 +52,9 @@ pub fn status() -> String {
         let (mode, p1, p2) = m.ids();
         if let Some(scene) = m.scene_key() {
             result.push_str(&format!("\n场景  {scene}"));
+            if p1 != 0 {
+                result.push_str(&format!("   匹配角色 {p1}"));
+            }
         } else {
             result.push_str(&format!(
                 "\n原生采样  模式 {mode}   本人/1P {p1}   对手/2P {p2}"

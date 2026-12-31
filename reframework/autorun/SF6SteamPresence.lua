@@ -66,12 +66,12 @@ local function edit(target, key, label, fallback)
     end
 end
 
-local function templates(target, base)
+local function templates(target, base, solo)
     local suffix = base and "##mode" or ""
     edit(target, "single", "只显示 1P" .. suffix, base and base.single)
-    edit(target, "both", "显示双方" .. suffix, base and base.both)
+    if not solo then edit(target, "both", "显示双方" .. suffix, base and base.both) end
     edit(target, "mode_only", "仅模式" .. suffix, base and base.mode_only)
-    imgui.text("{game} 游戏名  {mode} 模式  {p1} / {p2} 角色")
+    imgui.text("{game} 游戏名  {mode} 模式  " .. (solo and "{p1} 角色" or "{p1} / {p2} 角色"))
     imgui.text("{sep} 游戏名分隔符  {player_sep} 角色分隔符")
 end
 
@@ -83,15 +83,20 @@ local function mode_editor()
     local rule = options[key] or {}
     edit(cfg.modes, key, "模式名称##" .. key)
     imgui.text("模式名称留空会在该模式下恢复原游戏名。")
-    local selection = rule.show_p2 == nil and 1 or (rule.show_p2 and 3 or 2)
-    local modified, display = imgui.combo("角色显示", selection, {"跟随全局", "仅 1P", "双方"})
-    if modified then
-        rule.show_p2 = display == 3
-        if display == 1 then rule.show_p2 = nil end
-        changed(true)
+    local solo = key == "TRAINING" or key == "MISSION"
+    if solo then
+        imgui.text("此模式只显示本人角色。")
+    else
+        local selection = rule.show_p2 == nil and 1 or (rule.show_p2 and 3 or 2)
+        local modified, display = imgui.combo("角色显示", selection, {"跟随全局", "仅 1P", "双方"})
+        if modified then
+            rule.show_p2 = display == 3
+            if display == 1 then rule.show_p2 = nil end
+            changed(true)
+        end
     end
     if imgui.tree_node("单独设置此模式的模板") then
-        templates(rule, cfg.format)
+        templates(rule, cfg.format, solo)
         imgui.tree_pop()
     end
     if imgui.button("重置此模式") then
@@ -150,6 +155,7 @@ local function draw()
     edit(cfg, "player_separator", "角色分隔符")
 
     imgui.text("对战时优先显示本人。回放和观战保持原顺序。")
+    imgui.text("训练和连招锻炼只显示本人。匹配中显示排队选用的角色。")
     if imgui.tree_node("菜单角色与段位") then
         rank_option("menu_rank", "主菜单段位")
         rank_option("ground_rank", "斗技战场段位")

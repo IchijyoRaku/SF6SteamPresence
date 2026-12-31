@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "sf6-steam-presence"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "lua-src",
  "serde_json",

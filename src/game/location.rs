@@ -5,14 +5,18 @@ use crate::{
     sdk::Frame,
 };
 
-// The matching manager can still hold its default fighter until the next
-// search. Resolve the current selection against the local league cache by
-// character_id. Never use the first record or another character's rating.
-fn selected_rank(f: &Frame<'_>) -> Option<Detail> {
+// The training fighter may differ, and MatchingManager can retain its default.
+// The queued selection is available independently of the league cache.
+fn selected_fighter(f: &Frame<'_>) -> Option<u8> {
     let temp = f.singleton(c"app.TemporarilyDataManager")?;
     let data = f.field(temp, c"Data")?;
     let id = f.number(data, c"_MatchingFighterId", c"System.UInt32")?;
-    let fighter = u8::try_from(id).ok().filter(|v| *v != 0)?;
+    u8::try_from(id).ok().filter(|v| *v != 0)
+}
+
+fn selected_rank(f: &Frame<'_>) -> Option<Detail> {
+    let fighter = selected_fighter(f)?;
+    let id = i64::from(fighter);
     let network = f.singleton(c"app.network.NetworkManager")?;
     let api = f.field(network, c"<WebApi>k__BackingField")?;
     let hato = f.field(api, c"<Hato>k__BackingField")?;
@@ -59,6 +63,9 @@ fn hub(f: &Frame<'_>) -> Option<Detail> {
 pub(crate) fn scene(f: &Frame<'_>, scene: Scene, in_room: bool, in_hub: bool) -> Match {
     let mut state = Match::scene(scene);
     state.detail = match scene {
+        Scene::Ranked | Scene::Casual | Scene::Both | Scene::Search => {
+            return Match::queue(scene, selected_fighter(f));
+        }
         Scene::Menu | Scene::Ground => selected_rank(f),
         Scene::Room if in_room => room(f),
         Scene::Hub | Scene::Cabinet if in_hub => hub(f),

@@ -20,6 +20,36 @@ fn non_battle_titles_use_no_stale_fighters() {
 }
 
 #[test]
+fn queue_uses_single_template_and_skips_missing_names() {
+    let settings = Settings::parse(
+        r#"{"show_p2":true,"characters":{"21":"Jamie","1":""},
+            "player_separator":" / ","format":{"single":"{mode}{player_sep}[{p1}]"},
+            "scenes":{"RANKED_SEARCH":"排队","CASUAL_SEARCH":""}}"#,
+    )
+    .unwrap();
+    let queue = |id| settings.render(Match::queue(Scene::Ranked, id)).unwrap();
+    assert_eq!(queue(Some(21)), "排队 / [Jamie]");
+    for id in [None, Some(0), Some(1), Some(255)] {
+        assert_eq!(queue(id), "街霸6 - 排队");
+    }
+    assert_eq!(settings.render(Match::queue(Scene::Casual, Some(21))), None);
+}
+
+#[test]
+fn practice_ignores_p2_overrides_without_changing_online_training() {
+    let config = r#"{
+        "show_p2":true, "modes":{"TRAINING":"训练场"},
+        "override":{"TRAINING":{"show_p2":true},"MISSION":{"show_p2":true}}
+    }"#;
+    assert_eq!(render(config, 2, 21, 1).unwrap(), "街霸6 - 训练场 | 杰米");
+    assert_eq!(render(config, 7, 21, 1).unwrap(), "街霸6 - 连招锻炼 | 杰米");
+    assert_eq!(
+        render(config, 18, 21, 1).unwrap(),
+        "街霸6 - 在线训练 | 杰米 vs 隆"
+    );
+}
+
+#[test]
 fn location_details_are_optional_and_use_the_custom_separator() {
     let mut room = Match::scene(Scene::Room);
     room.detail = Detail::Room {
@@ -180,7 +210,11 @@ fn all_modes_and_roster_pairs_with_and_without_p2() {
                 let one = single.render(state).unwrap();
                 let both = double.render(state).unwrap();
                 assert_title(&one, &format!("街霸6 - {label} | {name_a}"));
-                assert_title(&both, &format!("街霸6 - {label} | {name_a} vs {name_b}"));
+                if matches!(index + 1, 2 | 7) {
+                    assert_eq!(both, one);
+                } else {
+                    assert_title(&both, &format!("街霸6 - {label} | {name_a} vs {name_b}"));
+                }
             }
         }
     }
@@ -201,7 +235,7 @@ fn default_and_partial_settings_preserve_missing_aliases() {
     }"#;
     assert_eq!(
         render(config, 2, 26, 2).unwrap(),
-        "Street Fighter 6 / 练习 · Bison vs 卢克"
+        "Street Fighter 6 / 练习 · Bison"
     );
     assert_eq!(
         render(config, 2, 26, 0).unwrap(),

@@ -269,6 +269,37 @@ fn sample_training_from_native_tables() {
 }
 
 #[test]
+fn queues_read_the_selected_fighter_without_a_league_cache() {
+    use crate::config::{Scene, Settings};
+    unsafe extern "C" fn queue_data(id: Ptr, obj: Ptr, unboxed: bool) -> Ptr {
+        static JAMIE: usize = 21;
+        match field(id).map(|f| f.1) {
+            Some("_MatchingFighterId") => ptr::from_ref(&JAMIE).cast_mut().cast(),
+            Some("LeagueParamList") => ptr::null_mut(),
+            _ => unsafe { storage(id, obj, unboxed) },
+        }
+    }
+    let mut api = mock_api();
+    api.fields.data = queue_data;
+    let frame = Frame {
+        api: &api,
+        db: NonNull::new(unsafe { database() }).unwrap(),
+    };
+    let settings = Settings::parse(r#"{"show_p2":true,"menu_rank":"detailed"}"#).unwrap();
+    for (scene, expected) in [
+        (Scene::Ranked, "街霸6 - 排位赛匹配中 | 杰米"),
+        (Scene::Casual, "街霸6 - 休闲赛匹配中 | 杰米"),
+        (Scene::Both, "街霸6 - 排位 / 休闲匹配中 | 杰米"),
+        (Scene::Search, "街霸6 - 匹配中 | 杰米"),
+        (Scene::Cabinet, "街霸6 - 机台待战 | 亚洲0013"),
+        (Scene::Menu, "街霸6 - 主菜单"),
+    ] {
+        let state = crate::game::location::scene(&frame, scene, false, true);
+        assert_eq!(settings.render(state).unwrap(), expected);
+    }
+}
+
+#[test]
 fn menu_looks_up_the_selected_fighter_not_the_first_rank() {
     let api = mock_api();
     let frame = Frame {
